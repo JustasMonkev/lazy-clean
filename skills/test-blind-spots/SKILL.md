@@ -60,9 +60,12 @@ zero for the second, nothing more.
 When a test reaches an obligation but its oracle is unclear, mutate it in a
 disposable copy: force the condition true, then false; empty the case, default,
 or catch body; delete the throw; or replace the return as above. Run one
-mutant at a time and record the baseline, mutant, and restored results. The obligation is checked only when
-an assertion kills the mutant. A surviving mutant, or one that only fails by an
-unrelated crash, is unchecked. Bound the probes and list the ones skipped.
+mutant at a time and record the baseline, mutant, and restored results. The
+obligation is checked only when an assertion kills the mutant. A surviving
+mutant, or one that only fails by an unrelated crash, is unchecked only when you
+can name an input whose contract-relevant result it changes. A mutant with no
+such input is equivalent: mark the obligation **not probed**, not a gap. Bound
+the probes and list the ones skipped.
 
 ## Report
 
