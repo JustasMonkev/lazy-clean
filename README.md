@@ -70,7 +70,8 @@ Update a skills-only install:
 ```sh
 gh skill update --dir ~/.claude/skills \
   layz-test lazy lazy-audit lazy-clean lazy-debt lazy-gain lazy-help \
-  lazy-review lazy-quality-review lazy-mutation lazy-verify slop-check test-quality-review
+  lazy-review lazy-quality-review lazy-mutation lazy-verify slop-check \
+  test-blind-spots test-quality-review
 ```
 
 Add `--dry-run` to preview. Other folders: `~/.agents/skills` (Codex, user),
@@ -106,6 +107,7 @@ node ~/.claude/skills/slop-check/scripts/check.mjs --since=HEAD
 | `layz-test` | Find and reproduce bugs, add coverage, list manual checks |
 | `lazy-mutation` | Break the code on purpose to prove a test catches it |
 | `test-quality-review` | Find tests that pass even when the code is broken |
+| `test-blind-spots` | List the null, empty, catch, default, and return checks tests miss |
 | `lazy-quality-review` | Review, fix, and judge tests in three separate agents |
 | `lazy-verify` | Experimental. Fix/preserve evidence from a local engine |
 | `lazy-debt` | List every deliberate shortcut marked `lazy:` |
@@ -162,10 +164,11 @@ Rules it keeps:
 
 ## Test skills
 
-Four skills, each with one job:
+Five skills, each with one job:
 
 ```mermaid
 flowchart LR
+    B[test-blind-spots<br/>list what tests miss] --> T
     T[layz-test<br/>find bugs, add coverage] --> M[lazy-mutation<br/>prove a test catches a fault]
     T --> QR
 
