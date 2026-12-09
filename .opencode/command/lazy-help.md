@@ -13,6 +13,10 @@ Also show `/layz-test`: test the requested code across applicable layers, add
 missing behavioral checks, and end with manual steps and automation limits.
 It is a one-shot skill and never changes lazy mode.
 
+Also show `/test-blind-spots`: list the input, branch, and oracle obligations of
+scoped functions that existing tests leave unchecked. Report-only and
+mode-independent.
+
 Also show `/test-quality-review`: review pointless tests or assertions,
 implementation coupling, and weak behavioral oracles with concrete evidence.
 Mocks, snapshots, and shape assertions are not inherently wrong. It is a

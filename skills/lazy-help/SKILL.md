@@ -32,11 +32,12 @@ Persists until changed/session end. "Stop lazy", "normal mode", `/lazy off`: off
 | lazy-verify | `/lazy-verify` | Experimental opt-in fix/preserve evidence; requires reviewed local engine/policy; mode-independent. |
 | lazy-mutation | `/lazy-mutation` | Fresh-context mutation worker; handoff under 400 words; baseline, mutant, restoration evidence. |
 | **layz-test** | `/layz-test` | Run tests, fill gaps, explain manual checks. |
+| test-blind-spots | `/test-blind-spots` | Per-function input, branch, and oracle gaps in existing tests; report-only. |
 | test-quality-review | `/test-quality-review` | Whole-suite test-value audit; report-only, fresh-context tests-only fixer when requested; mode-independent. |
 
-Codex: `@lazy`, `@lazy-review`, `@lazy-quality-review`, `@lazy-help`, `@layz-test`, `@test-quality-review`. Claude Code: slash
+Codex: `@lazy`, `@lazy-review`, `@lazy-quality-review`, `@lazy-help`, `@layz-test`, `@test-blind-spots`, `@test-quality-review`. Claude Code: slash
 forms. OpenCode: `/lazy*` commands (including `/lazy-clean`) + `/layz-test` +
-`/test-quality-review`; `slop-check` is a name/description-invoked skill.
+`/test-blind-spots` + `/test-quality-review`; `slop-check` is a name/description-invoked skill.
 
 Use `$lazy-clean <task>` in Codex or select Lazy Clean in its skill picker.
 Claude plugin installs use `/lazy-clean:lazy-clean <task>`; skills-only Claude

@@ -1,0 +1,4 @@
+interface:
+  display_name: "Test Blind Spots"
+  short_description: "Find input, branch, and oracle gaps tests leave unchecked"
+  default_prompt: "Use $test-blind-spots to list the null, empty, negative, catch, default, and return checks these tests miss."
