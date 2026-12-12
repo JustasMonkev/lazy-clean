@@ -15,9 +15,11 @@ tests. Keep this a one-shot testing workflow; do not change lazy mode or hooks.
 
 ## Map the behavior
 
-1. Read repository instructions, requirements, affected code, callers, and
-   existing tests. Use the requested files or diff; if none is given, inventory
-   the repository's components and test suites. State the scope, revision,
+1. Read repository instructions, requirements and callers. Before reading the
+   implementation and tests, state a falsifiable expectation for each risky
+   behavior. If you already saw the code, ground it in a separate source such
+   as a consumer or a worked example. Use the requested files or diff; if none
+   is given, inventory the components and test suites. State the scope, revision,
    material assumptions, and completion criteria before running checks. Do not
    silently replace a whole-repository request with a sample.
 2. Read pinned and installed tool versions and test commands from the project.
@@ -26,8 +28,9 @@ tests. Keep this a one-shot testing workflow; do not change lazy mode or hooks.
    checks that rely on locked dependencies, use the repository's documented
    locked install in a disposable copy when permitted; otherwise report those
    checks as blocked.
-3. Before generating tests, map contract → input/event → path → expected
-   observable result → test. Derive expectations from requirements or established
+3. Read the affected code and existing tests. Before generating tests, map
+   contract → input/event → path → expected observable result → test.
+   Derive expectations from requirements or established
    contracts, not the current implementation; label unclear expectations. Include
    representative happy paths alongside relevant boundaries and failure modes.
    - For each parameter, choose relevant equivalence classes and boundaries:
@@ -95,10 +98,46 @@ not run, or not applicable with a concrete reason. Add domain-specific risks.
   malformed input, generated cases, and adverse event ordering as applicable.
   Use an independent oracle or invariant; a test that repeats the implementation
   cannot establish correctness. Follow suspicious results through real callers.
+- Challenge unmodified code before planting faults. For each hypothesis name
+  the smallest input that distinguishes the promised behavior from a plausible
+  wrong one. Vary one condition while the others permit the operation. Include
+  interacting values, e.g. two different inputs that share a derived key.
 - For generated cases, use the repository's existing property-testing tool or
   plain loops; do not add a dependency for them. Fix or record the seed so a
   failure replays, and keep each failing generated input as a fixed regression
   test.
+- With Node 18+ and no suitable project generator, use the bundled
+  [generate.mjs](scripts/generate.mjs) in a disposable probe. Import it from
+  this skill, not from a committed project test. For example:
+
+  ```js
+  const traces = generateCases(next, {depth: 3, limit: 500});
+  const cases = selectCases(traces, obligations, 8);
+  ```
+
+  Supply a pure `next(prefix)` returning possible events in fixed order,
+  including defined refusals. Use small ordered domains with boundary and
+  ordinary values. The iterator emits nonempty traces shortest first; the
+  limit counts all prefixes. Treat inputs as read-only. Run each trace if
+  affordable. Otherwise `selectCases` takes a bounded iterable and greedily
+  picks up to the requested count by new obligation keys, breaking ties in
+  input order. Return stable keys from `obligations(trace)` for decisive input
+  classes and state transitions, including those for the same entity across
+  calls. Derive these from the contract, not observed failures. Assert results
+  independently; selected inputs alone prove nothing.
+- For stateful behavior, list the initial state, public actions, when each is
+  allowed, and what must change or stay true after each step. Replay short
+  sequences from fresh state, shortest first. Try a refused step followed by
+  a valid one, retries after partial success, and late completions in both
+  orders where applicable. Check
+  each result, side effect and invariant through real callers, including the
+  next consumer of a persisted or returned value. Check the required refusal
+  (error vs no-op) and any state that must survive it.
+- Bound cases, depth and time. Record limits and unexplored paths. On failure,
+  remove steps and simplify values only while the same assertion still fails
+  from a clean start. Recheck that each event is possible: preserve prerequisites
+  and distinguish repeated operations even when their inputs match. Keep the
+  original trace and pin the reduced reproducer. A sample is not a proof.
 - Confirm each bug with a minimal failing assertion on the unmodified code:
   record the contract, input or event sequence, expected and actual behavior,
   and affected caller. Separate confirmed defects from unclear requirements,

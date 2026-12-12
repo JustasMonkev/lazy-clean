@@ -30,14 +30,23 @@ contract rules out, such as a type that forbids null, and say why.
 **Arrange: inputs, per parameter.**
 - Reference or optional: null, undefined, or missing.
 - String, array, collection, or map: empty.
-- Number: zero and negative.
+- Number: zero, negative, fractional, and just outside a permitted range when
+  the contract defines the result or rejection.
 - Boolean: both values.
 - Each comparison with a literal (`x < 5`): below, at, and above it. Each
   string equality: each literal and a value matching none.
 
 Credit a category only when a test passes that value for that parameter in a
 call to the function. `f(-1, 0)` covers negative for the first parameter and
-zero for the second, nothing more.
+zero for the second, nothing more. Count a value for a guard only in a state
+where it can decide the outcome: an expired request rejected before its amount
+is read does not test a fractional amount. Pair inputs when one changes the
+meaning of another; vary one at a time around that interaction. When a later
+operation depends on an earlier input, carry each relevant boundary through
+both operations. A value tested only on creation does not cover its reuse.
+To find missing combinations, compare existing tests with bounded traces from
+the [layz-test case generator](../layz-test/SKILL.md#execute-and-challenge).
+Proposed inputs earn no credit until an existing test demonstrates the check.
 
 **Act: control flow.**
 - Each `if`, `else if`, and ternary condition: both outcomes.
@@ -52,20 +61,25 @@ zero for the second, nothing more.
   object with default fields.
 - Each thrown error: is its type or message checked, or only that something
   threw? Expecting a supertype does not tell two error types apart.
-- Returned objects need field-level checks, not only non-null or type checks.
+- For each promised output or state field, could just that field be wrong or
+  absent while the others stay correct? Include fields that must stay unchanged.
+  Trace writes and cleanup to an observable consumer.
+- Distinguish the required rejection from a silent no-op, a different error,
+  or correct error after a partial write. What does the next valid call see?
 - A check swallowed by the test's own catch earns nothing.
 
 ## Probe what reading cannot settle
 
 When a test reaches an obligation but its oracle is unclear, mutate it in a
 disposable copy: force the condition true, then false; empty the case, default,
-or catch body; delete the throw; or replace the return as above. Run one
+or catch body; change the refusal; or perturb one field at a time with a
+plausible alternate value, keeping unrelated behavior fixed. Run one
 mutant at a time and record the baseline, mutant, and restored results. The
 obligation is checked only when an assertion kills the mutant. A surviving
 mutant, or one that only fails by an unrelated crash, is unchecked only when you
 can name an input whose contract-relevant result it changes. A mutant with no
-such input is equivalent: mark the obligation **not probed**, not a gap. Bound
-the probes and list the ones skipped.
+such input is **not probed**, not a gap; lack of a witness alone does not
+prove equivalence. Bound the probes and list the ones skipped.
 
 ## Report
 

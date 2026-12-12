@@ -1,0 +1,1142 @@
+{
+  "scores": {
+    "blind claude-opus-5-5": {
+      "first": 4,
+      "three": 6,
+      "twoPlusOne": 6,
+      "threePlusThree": 9
+    },
+    "blind gpt-6.3-astra": {
+      "first": 5,
+      "three": 6,
+      "twoPlusOne": 5,
+      "threePlusThree": 9
+    },
+    "blind gemini-4-neon-high": {
+      "first": 6,
+      "three": 6,
+      "twoPlusOne": 6,
+      "threePlusThree": 9
+    },
+    "source claude-opus-5-5": {
+      "first": 5,
+      "three": 8,
+      "twoPlusOne": 8,
+      "threePlusThree": 9
+    },
+    "source gpt-6.3-astra": {
+      "first": 8,
+      "three": 9,
+      "twoPlusOne": 9,
+      "threePlusThree": 10
+    },
+    "source gemini-4-neon-high": {
+      "first": 8,
+      "three": 9,
+      "twoPlusOne": 9,
+      "threePlusThree": 9
+    },
+    "generated": {
+      "first": 3,
+      "three": 7
+    }
+  },
+  "generated": {
+    "A": [
+      [
+        [
+          0,
+          0,
+          255
+        ],
+        [
+          0,
+          255
+        ]
+      ],
+      [
+        [
+          1,
+          1,
+          0
+        ],
+        [
+          1,
+          0
+        ]
+      ],
+      [
+        [
+          255,
+          255,
+          1
+        ],
+        [
+          255,
+          1
+        ]
+      ]
+    ],
+    "B": [
+      "\n\n",
+      "a\r\n\r\na",
+      " \r\r "
+    ],
+    "C": [
+      "&lt;",
+      "<&",
+      "\">"
+    ],
+    "D": [
+      999,
+      1000000,
+      1000000001
+    ],
+    "E": [
+      [
+        1.5,
+        0
+      ],
+      [
+        100000000000000.75,
+        1
+      ],
+      [
+        -99999999999999.75,
+        2
+      ]
+    ],
+    "F": [
+      {
+        "a": {
+          "child": 1
+        },
+        "z": 2
+      },
+      {
+        "long": {
+          "child": 1
+        },
+        "b": 2
+      },
+      {
+        "xy": {
+          "child": 1
+        },
+        "abc": 2
+      }
+    ],
+    "G": [
+      "a-URL",
+      "Ab.Test",
+      "XML@B"
+    ],
+    "H": [
+      [
+        0.1,
+        1.1,
+        10
+      ],
+      [
+        0.01,
+        2.01,
+        100
+      ],
+      [
+        1.1,
+        6.1,
+        10000
+      ]
+    ],
+    "I": [
+      "xéBar",
+      "xüName",
+      "xåURL"
+    ],
+    "J": [
+      "http://example.com:80/a",
+      "https://localhost:443/a",
+      "sub.example.com:8080/a"
+    ]
+  },
+  "hits": {
+    "blind claude-opus-5-5": {
+      "A": [
+        {
+          "input": [
+            [
+              1,
+              1,
+              1,
+              2
+            ],
+            [
+              1,
+              1,
+              2
+            ]
+          ],
+          "before": -1,
+          "after": 1
+        },
+        null,
+        {
+          "input": [
+            [
+              0,
+              1,
+              255
+            ],
+            [
+              255
+            ]
+          ],
+          "before": -1,
+          "after": 2
+        }
+      ],
+      "B": [
+        null,
+        {
+          "input": "x\r\n\r\ny\r\n",
+          "before": " x\r \n \r \n y\r \n ",
+          "after": " x\r\n \r\n y\r\n "
+        },
+        null
+      ],
+      "C": [
+        null,
+        null,
+        {
+          "input": "&#39;&quot;`&gt",
+          "before": "'\"`&gt",
+          "after": "&#39;&quot;`&gt"
+        }
+      ],
+      "D": [
+        {
+          "input": 999500,
+          "before": "1000 kB",
+          "after": "1 MB"
+        },
+        null,
+        null
+      ],
+      "E": [
+        null,
+        null,
+        null
+      ],
+      "F": [
+        {
+          "input": {
+            "z": {
+              "y": {
+                "x": "1.5"
+              }
+            },
+            "a": 0
+          },
+          "before": "{\"a\":0,\"z\":{\"y\":{\"x\":\"1.5\"}}}",
+          "after": "{\"z\":{\"y\":{\"x\":\"1.5\"}},\"a\":0}"
+        },
+        null,
+        null
+      ],
+      "G": [
+        null,
+        null,
+        null
+      ],
+      "H": [
+        null,
+        null,
+        null
+      ],
+      "I": [
+        null,
+        null,
+        null
+      ],
+      "J": [
+        {
+          "input": "localhost:8080/a",
+          "before": "localhost:8080/a",
+          "after": "http://localhost/a"
+        },
+        null,
+        null
+      ]
+    },
+    "blind gpt-6.3-astra": {
+      "A": [
+        {
+          "input": [
+            [
+              1,
+              1,
+              1,
+              2
+            ],
+            [
+              1,
+              1,
+              2
+            ]
+          ],
+          "before": -1,
+          "after": 1
+        },
+        null,
+        null
+      ],
+      "B": [
+        {
+          "input": "first\r\n\r\nlast\r\n",
+          "before": " first\r \n \r \n last\r \n ",
+          "after": " first\r\n \r\n last\r\n "
+        },
+        null,
+        null
+      ],
+      "C": [
+        {
+          "input": "&amp; &lt; &gt; &quot; &#39;",
+          "before": "&amp; < > \" '",
+          "after": "&amp; &lt; &gt; &quot; &#39;"
+        },
+        null,
+        null
+      ],
+      "D": [
+        {
+          "input": 999500,
+          "before": "1000 kB",
+          "after": "1 MB"
+        },
+        null,
+        null
+      ],
+      "E": [
+        null,
+        null,
+        null
+      ],
+      "F": [
+        {
+          "input": {
+            "z": {
+              "b": 0,
+              "a": ""
+            },
+            "a": {
+              "z": -1,
+              "b": "0"
+            },
+            "m": 2
+          },
+          "before": "{\"m\":2,\"z\":{\"b\":0,\"a\":\"\"},\"a\":{\"z\":-1,\"b\":\"0\"}}",
+          "after": "{\"z\":{\"b\":0,\"a\":\"\"},\"a\":{\"z\":-1,\"b\":\"0\"},\"m\":2}"
+        },
+        {
+          "input": {
+            "a": {
+              "a": {
+                "a": 1,
+                "b": 2
+              },
+              "b": 3
+            },
+            "aa": {
+              "a": 4
+            },
+            "b": 5
+          },
+          "before": "{\"b\":5,\"a\":{\"b\":3,\"a\":{\"a\":1,\"b\":2}},\"aa\":{\"a\":4}}",
+          "after": "{\"a\":{\"a\":{\"a\":1,\"b\":2},\"b\":3},\"aa\":{\"a\":4},\"b\":5}"
+        },
+        null
+      ],
+      "G": [
+        null,
+        null,
+        null
+      ],
+      "H": [
+        null,
+        null,
+        null
+      ],
+      "I": [
+        null,
+        null,
+        null
+      ],
+      "J": [
+        null,
+        null,
+        {
+          "input": "localhost:3000/api/v1/",
+          "before": "localhost:3000/api/v1/",
+          "after": "http://localhost/api/v1"
+        }
+      ]
+    },
+    "blind gemini-4-neon-high": {
+      "A": [
+        {
+          "input": [
+            [
+              0,
+              0,
+              0,
+              1,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              1,
+              0,
+              0
+            ]
+          ],
+          "before": -1,
+          "after": 1
+        },
+        null,
+        null
+      ],
+      "B": [
+        {
+          "input": "a\r\n\r\nb\r\n",
+          "before": " a\r \n \r \n b\r \n ",
+          "after": " a\r\n \r\n b\r\n "
+        },
+        null,
+        null
+      ],
+      "C": [
+        {
+          "input": "&amp;lt;&lt;&gt;&quot;&#39;&#x27;&apos;&#60;",
+          "before": "&amp;lt;<>\"'&#x27;&apos;&#60;",
+          "after": "&amp;lt;&lt;&gt;&quot;&#39;&#x27;&apos;&#60;"
+        },
+        null,
+        {
+          "input": "😀©\u0000&#99999999;&lt;&amp&",
+          "before": "😀©\u0000&#99999999;<&amp&",
+          "after": "😀©\u0000&#99999999;&lt;&amp&"
+        }
+      ],
+      "D": [
+        {
+          "input": 999500000000000,
+          "before": "1000 TB",
+          "after": "1 PB"
+        },
+        null,
+        null
+      ],
+      "E": [
+        null,
+        null,
+        null
+      ],
+      "F": [
+        {
+          "input": {
+            "z": "0",
+            "b": {
+              "c": {
+                "a": 0,
+                "z": ""
+              },
+              "a": "a.b"
+            },
+            "a": 1
+          },
+          "before": "{\"z\":\"0\",\"a\":1,\"b\":{\"a\":\"a.b\",\"c\":{\"a\":0,\"z\":\"\"}}}",
+          "after": "{\"z\":\"0\",\"b\":{\"c\":{\"a\":0,\"z\":\"\"},\"a\":\"a.b\"},\"a\":1}"
+        },
+        null,
+        null
+      ],
+      "G": [
+        null,
+        null,
+        null
+      ],
+      "H": [
+        null,
+        null,
+        null
+      ],
+      "I": [
+        null,
+        null,
+        null
+      ],
+      "J": [
+        {
+          "input": "localhost:3000/a/../b//c/",
+          "before": "localhost:3000/a/../b//c/",
+          "after": "http://localhost/b/c"
+        },
+        null,
+        null
+      ]
+    },
+    "source claude-opus-5-5": {
+      "A": [
+        {
+          "input": [
+            [
+              1,
+              2,
+              3
+            ],
+            [
+              2,
+              3
+            ]
+          ],
+          "before": -1,
+          "after": 1
+        },
+        {
+          "input": [
+            [
+              7
+            ],
+            [
+              7
+            ]
+          ],
+          "before": -1,
+          "after": 0
+        },
+        {
+          "input": [
+            [
+              1,
+              2,
+              1,
+              2,
+              3
+            ],
+            [
+              1,
+              2,
+              3
+            ]
+          ],
+          "before": -1,
+          "after": 2
+        }
+      ],
+      "B": [
+        {
+          "input": "a\r\nb",
+          "before": " a\r \n b",
+          "after": " a\r\n b"
+        },
+        null,
+        null
+      ],
+      "C": [
+        {
+          "input": "&lt;",
+          "before": "<",
+          "after": "&lt;"
+        },
+        {
+          "input": "&quot;&#39;",
+          "before": "\"'",
+          "after": "&quot;&#39;"
+        },
+        {
+          "input": "x&#39;&gt;y",
+          "before": "x'>y",
+          "after": "x&#39;&gt;y"
+        }
+      ],
+      "D": [
+        {
+          "input": 999999,
+          "before": "1000 kB",
+          "after": "1 MB"
+        },
+        {
+          "input": 999.5,
+          "before": "1000 B",
+          "after": "1 kB"
+        },
+        {
+          "input": 999950000000,
+          "before": "1000 GB",
+          "after": "1 TB"
+        }
+      ],
+      "E": [
+        null,
+        {
+          "input": [
+            123456789012345.6,
+            2
+          ],
+          "before": 123456789012346,
+          "after": 123456789012345.6
+        },
+        null
+      ],
+      "F": [
+        null,
+        {
+          "input": {
+            "bb": 1,
+            "a": 2
+          },
+          "before": "{\"a\":2,\"bb\":1}",
+          "after": "{\"bb\":1,\"a\":2}"
+        },
+        {
+          "input": {
+            "x": {
+              "ccc": "y",
+              "d": 1
+            },
+            "e": 2
+          },
+          "before": "{\"e\":2,\"x\":{\"d\":1,\"ccc\":\"y\"}}",
+          "after": "{\"x\":{\"ccc\":\"y\",\"d\":1},\"e\":2}"
+        }
+      ],
+      "G": [
+        null,
+        {
+          "input": "foo!Bar",
+          "before": "foo!bar",
+          "after": "foo!Bar"
+        },
+        null
+      ],
+      "H": [
+        null,
+        null,
+        null
+      ],
+      "I": [
+        null,
+        null,
+        null
+      ],
+      "J": [
+        {
+          "input": "localhost:8080/foo",
+          "before": "localhost:8080/foo",
+          "after": "http://localhost/foo"
+        },
+        null,
+        null
+      ]
+    },
+    "source gpt-6.3-astra": {
+      "A": [
+        {
+          "input": [
+            [
+              1,
+              2,
+              3
+            ],
+            [
+              2,
+              3
+            ]
+          ],
+          "before": -1,
+          "after": 1
+        },
+        {
+          "input": [
+            [
+              0
+            ],
+            [
+              0
+            ]
+          ],
+          "before": -1,
+          "after": 0
+        },
+        {
+          "input": [
+            [
+              1,
+              1,
+              1,
+              2
+            ],
+            [
+              1,
+              1,
+              2
+            ]
+          ],
+          "before": -1,
+          "after": 1
+        }
+      ],
+      "B": [
+        {
+          "input": "first\r\nsecond\r\n\r\nlast",
+          "before": " first\r \n second\r \n \r \n last",
+          "after": " first\r\n second\r\n \r\n last"
+        },
+        {
+          "input": "a\r\nb\nc\rd\r\n",
+          "before": " a\r \n b\n c\r d\r \n ",
+          "after": " a\r\n b\n c\r d\r\n "
+        },
+        {
+          "input": "\r\n\r\n",
+          "before": " \r \n \r \n ",
+          "after": " \r\n \r\n "
+        }
+      ],
+      "C": [
+        {
+          "input": "&lt;script&gt;",
+          "before": "<script>",
+          "after": "&lt;script&gt;"
+        },
+        {
+          "input": "&quot;&#39;&lt;&gt;&amp;",
+          "before": "\"'<>&amp;",
+          "after": "&quot;&#39;&lt;&gt;&amp;"
+        },
+        {
+          "input": "<&lt;>\"&quot;'&#39;",
+          "before": "<<>\"\"''",
+          "after": "<&lt;>\"&quot;'&#39;"
+        }
+      ],
+      "D": [
+        {
+          "input": 999500,
+          "before": "1000 kB",
+          "after": "1 MB"
+        },
+        {
+          "input": 999.5,
+          "before": "1000 B",
+          "after": "1 kB"
+        },
+        null
+      ],
+      "E": [
+        null,
+        null,
+        null
+      ],
+      "F": [
+        {
+          "input": {
+            "longkey": 1,
+            "a": 2
+          },
+          "before": "{\"a\":2,\"longkey\":1}",
+          "after": "{\"longkey\":1,\"a\":2}"
+        },
+        null,
+        {
+          "input": {
+            "a": {
+              "longname": 1,
+              "b": 2
+            },
+            "c": {
+              "d": 3
+            }
+          },
+          "before": "{\"a\":{\"b\":2,\"longname\":1},\"c\":{\"d\":3}}",
+          "after": "{\"a\":{\"longname\":1,\"b\":2},\"c\":{\"d\":3}}"
+        }
+      ],
+      "G": [
+        null,
+        {
+          "input": "foo!Bar",
+          "before": "foo!bar",
+          "after": "foo!Bar"
+        },
+        null
+      ],
+      "H": [
+        {
+          "input": [
+            0.12,
+            0.35000000000000003,
+            23
+          ],
+          "before": [
+            0.12,
+            0.35
+          ],
+          "after": [
+            0.12,
+            0.36
+          ]
+        },
+        null,
+        null
+      ],
+      "I": [
+        {
+          "input": "caféAuLait",
+          "before": "caféau_lait",
+          "after": "café_au_lait"
+        },
+        null,
+        null
+      ],
+      "J": [
+        {
+          "input": "localhost:8080/path",
+          "before": "localhost:8080/path",
+          "after": "http://localhost/path"
+        },
+        {
+          "input": "LOCALHOST:3000/a?b=2&a=1",
+          "before": "LOCALHOST:3000/a?b=2&a=1",
+          "after": "http://localhost/a?a=1&b=2"
+        },
+        null
+      ]
+    },
+    "source gemini-4-neon-high": {
+      "A": [
+        {
+          "input": [
+            [
+              1,
+              2,
+              3
+            ],
+            [
+              2,
+              3
+            ]
+          ],
+          "before": -1,
+          "after": 1
+        },
+        {
+          "input": [
+            [
+              1
+            ],
+            [
+              1
+            ]
+          ],
+          "before": -1,
+          "after": 0
+        },
+        {
+          "input": [
+            [
+              1,
+              1,
+              2
+            ],
+            [
+              1,
+              2
+            ]
+          ],
+          "before": -1,
+          "after": 1
+        }
+      ],
+      "B": [
+        {
+          "input": "a\r\nb",
+          "before": " a\r \n b",
+          "after": " a\r\n b"
+        },
+        {
+          "input": "a\r\n\r\nb",
+          "before": " a\r \n \r \n b",
+          "after": " a\r\n \r\n b"
+        },
+        null
+      ],
+      "C": [
+        {
+          "input": "&lt;",
+          "before": "<",
+          "after": "&lt;"
+        },
+        {
+          "input": "&quot;&#39;&gt;",
+          "before": "\"'>",
+          "after": "&quot;&#39;&gt;"
+        },
+        {
+          "input": "&lt;a href=&quot;x&quot;&gt;&#39;&amp;lt;&lt;/a&gt;",
+          "before": "<a href=\"x\">'&amp;lt;</a>",
+          "after": "&lt;a href=&quot;x&quot;&gt;&#39;&amp;lt;&lt;/a&gt;"
+        }
+      ],
+      "D": [
+        {
+          "input": 999999,
+          "before": "1000 kB",
+          "after": "1 MB"
+        },
+        {
+          "input": 999500,
+          "before": "1000 kB",
+          "after": "1 MB"
+        },
+        null
+      ],
+      "E": [
+        {
+          "input": [
+            100000000000000.75,
+            0
+          ],
+          "before": 100000000000001,
+          "after": 100000000000000
+        },
+        null,
+        {
+          "input": [
+            -100000000000000.25,
+            0
+          ],
+          "before": -100000000000000,
+          "after": -100000000000001
+        }
+      ],
+      "F": [
+        null,
+        {
+          "input": {
+            "bb": 1,
+            "a": 2
+          },
+          "before": "{\"a\":2,\"bb\":1}",
+          "after": "{\"bb\":1,\"a\":2}"
+        },
+        {
+          "input": {
+            "a": {
+              "bb": 1,
+              "c": 2
+            },
+            "d": 3
+          },
+          "before": "{\"d\":3,\"a\":{\"c\":2,\"bb\":1}}",
+          "after": "{\"a\":{\"bb\":1,\"c\":2},\"d\":3}"
+        }
+      ],
+      "G": [
+        {
+          "input": "foo/Bar",
+          "before": "foo/bar",
+          "after": "foo/Bar"
+        },
+        {
+          "input": "a/BCd",
+          "before": "a/bCd",
+          "after": "a/BCd"
+        },
+        {
+          "input": "!Foo",
+          "before": "!foo",
+          "after": "!Foo"
+        }
+      ],
+      "H": [
+        null,
+        null,
+        null
+      ],
+      "I": [
+        {
+          "input": "caféLatte",
+          "before": "cafélatte",
+          "after": "café_latte"
+        },
+        {
+          "input": "HTTPÉclair",
+          "before": "httpéclair",
+          "after": "http_éclair"
+        },
+        null
+      ],
+      "J": [
+        {
+          "input": "localhost:8080",
+          "before": "localhost:8080",
+          "after": "http://localhost"
+        },
+        {
+          "input": "localhost:3000/a//b/?b=2&a=1",
+          "before": "localhost:3000/a//b/?b=2&a=1",
+          "after": "http://localhost/a/b?a=1&b=2"
+        },
+        null
+      ]
+    },
+    "generated": {
+      "A": [
+        {
+          "input": [
+            [
+              0,
+              0,
+              255
+            ],
+            [
+              0,
+              255
+            ]
+          ],
+          "before": -1,
+          "after": 1
+        },
+        {
+          "input": [
+            [
+              1,
+              1,
+              0
+            ],
+            [
+              1,
+              0
+            ]
+          ],
+          "before": -1,
+          "after": 1
+        },
+        {
+          "input": [
+            [
+              255,
+              255,
+              1
+            ],
+            [
+              255,
+              1
+            ]
+          ],
+          "before": -1,
+          "after": 1
+        }
+      ],
+      "B": [
+        null,
+        {
+          "input": "a\r\n\r\na",
+          "before": " a\r \n \r \n a",
+          "after": " a\r\n \r\n a"
+        },
+        null
+      ],
+      "C": [
+        {
+          "input": "&lt;",
+          "before": "<",
+          "after": "&lt;"
+        },
+        null,
+        null
+      ],
+      "D": [
+        null,
+        null,
+        null
+      ],
+      "E": [
+        null,
+        {
+          "input": [
+            100000000000000.75,
+            1
+          ],
+          "before": 100000000000001,
+          "after": 100000000000000.7
+        },
+        null
+      ],
+      "F": [
+        {
+          "input": {
+            "a": {
+              "child": 1
+            },
+            "z": 2
+          },
+          "before": "{\"z\":2,\"a\":{\"child\":1}}",
+          "after": "{\"a\":{\"child\":1},\"z\":2}"
+        },
+        {
+          "input": {
+            "long": {
+              "child": 1
+            },
+            "b": 2
+          },
+          "before": "{\"b\":2,\"long\":{\"child\":1}}",
+          "after": "{\"long\":{\"child\":1},\"b\":2}"
+        },
+        {
+          "input": {
+            "xy": {
+              "child": 1
+            },
+            "abc": 2
+          },
+          "before": "{\"abc\":2,\"xy\":{\"child\":1}}",
+          "after": "{\"xy\":{\"child\":1},\"abc\":2}"
+        }
+      ],
+      "G": [
+        null,
+        null,
+        {
+          "input": "XML@B",
+          "before": "XML@b",
+          "after": "XML@B"
+        }
+      ],
+      "H": [
+        null,
+        null,
+        null
+      ],
+      "I": [
+        null,
+        {
+          "input": "xüName",
+          "before": "xüname",
+          "after": "xü_name"
+        },
+        null
+      ],
+      "J": [
+        null,
+        null,
+        null
+      ]
+    }
+  }
+}
