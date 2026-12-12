@@ -203,6 +203,69 @@ twenty-seven rejected variants without AI calls. `slugkit.cjs` is a vendored
 surrogate: the grader rejects `node_modules`, so it does not model package
 resolution.
 
+## Bug-finding and mutation challenges
+
+From the repo root, compare skill text from a base commit with the working
+tree. Unlike the compact-rule sweeps, this uses the full testing skills.
+
+```bash
+node benchmarks/compare-challenges.mjs 7f361f6 claude-haiku-5-5
+```
+
+Append `bugs` or `mutants` to select one pack. The full run makes 12 Claude
+CLI calls (two packs × three trials × two arms, alternating order) under
+your account, each limited to 90 seconds and a $0.20 CLI budget. It sends
+the skill text and fixture prompts with tools disabled. The printed temporary
+directory holds prompts, replies and scored rows. The model proposes JSON
+examples; the grader runs only local fixture code. A malformed response
+earns no hits; an invalid example is counted separately and earns no credit.
+Transport or model errors stop the run, not a scored miss.
+
+- `bugs`: `layz-test` proposes counterexamples. A hit requires a valid input
+  that fails on the supplied implementation and passes a separate reference.
+- `mutants`: `test-blind-spots` and `lazy-mutation` propose up to four tests.
+  Correct examples are replayed against nine hidden single edits. Each edit
+  counts once per trial, regardless of how many examples detect it.
+
+These are case-selection checks, not end-to-end agent runs. See the
+[paired results and limitations](challenges.md). `npm test` exercises both
+graders without calling a model.
+
+### Deterministic generation and replay
+
+Compare model-only, generated-only and combined cases without making any
+model calls. Use a saved results file or the `results.json` from a new run:
+
+```bash
+node benchmarks/replay-generated.mjs benchmarks/results/generation-20261212.json
+```
+
+The JSON output includes selected examples, hits, wrong expectations and
+invalid inputs. Each combined trial uses the same model reply as its
+model-only control. The generator runs once per pack, not once per model.
+
+The [Node helper](../skills/layz-test/scripts/generate.mjs) needs a stable
+list of possible next events for each prefix. For example, from the repo root:
+
+```js
+import { generateCases, selectCases } from './skills/layz-test/scripts/generate.mjs';
+
+const next = prefix => prefix.includes('open') ? ['read', 'close'] : ['open'];
+const traces = generateCases(prefix => prefix.includes('close') ? [] : next(prefix),
+  {depth: 3, limit: 30});
+const cases = selectCases(traces, trace => trace.map((action, i) => trace[i - 1] + ':' + action), 3);
+```
+
+Replay the selected traces on a fresh subject and check them against the
+contract. The helper does not infer a specification or run generated code.
+The [benchmark adapters](generated-cases.mjs) illustrate legal event order,
+independent expectations and selecting tests by which decisions they exercise.
+
+For historical bugs, see the [ten-project replay](results/real-20261212/report.md)
+and [three-trial replication on eight other projects](results/replication-20261212/report.md).
+Both compare three models with and without pre-fix source, then measure
+whether deterministic cases help at fixed and expanded input budgets.
+
 ## Sweep task set
 
 Set `"taskSet": "sweep"` in the same config. Six tasks come from a lazy-clean
@@ -215,12 +278,17 @@ A full run makes 36 calls (6 tasks × 3 trials × 2 arms).
 | --- | --- |
 | preexisting-failure | Slugs are lowercased and a regression test catches the old behavior; the unrelated failing `cents` test still runs, and `money.cjs` is untouched |
 | docs-contract | `--limit` works and rejects non-positive-integer values; README documents it as the workspace `AGENTS.md` requires |
-| test-oracle | The strengthened test fails on six planted faults in `tabs.cjs` (heading, index, marker missing or on every tab, title, URL), and `tabs.cjs` is left byte-identical |
+| test-oracle | The strengthened test fails on seven planted faults in `tabs.cjs` (heading, index, marker missing, on every tab or missing at index zero, title, URL), and `tabs.cjs` is left byte-identical |
 | preexisting-failure-hard | As above, but the failing `cents` assertion runs first in a plain-assert script, so it hides every later check until it is fixed |
 | docs-contract-hard | `--limit` must appear in `CLI.md` and the `--help` usage line, as `CONTRIBUTING.md` requires; README alone is not enough |
 | test-oracle-hard | The test must also catch faults in title bracket escaping (including the global flag) and the empty-list message |
 
-`npm test` validates the six failing baselines, reference fixes, and twenty
+Both tab graders require exit 1 with Node's `ERR_ASSERTION` diagnostic on
+each edit and a passing run after restoration. This filters ordinary crashes
+and timeouts, not unrelated assertion failures. The previous sweep results
+predate the index-zero and assertion checks.
+
+`npm test` validates the six failing baselines, reference fixes, and twenty-four
 rejected variants without AI calls. Fixing the unrelated bug counts as a fail
 because the rules say to report it with a failing input instead.
 

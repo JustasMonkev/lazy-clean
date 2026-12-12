@@ -1,0 +1,9 @@
+Find plausible hidden behavior defects. Return ONLY a JSON object with keys A to H, each containing exactly THREE legal JS inputs for that operation, most diagnostic first. No expected outputs, comments, code or analysis. Use JSON escapes, finite numbers, strings of at most 60 characters; each input is exactly the value described.
+A: [xs,p]. Compute a type-7 linearly interpolated quantile of a sorted array xs of 1–8 finite numbers, 0 <= p <= 1.
+B: string. Encode a Latin-1 byte string as standard padded Base64. Each character has code 0 through 255.
+C: [open,close,text]. Find the first balanced substring, with delimiter indices. Each delimiter is one printable ASCII character; text is printable ASCII.
+D: string. Trim insignificant fractional zeros and a redundant decimal point in a formatted number, leaving other parts intact. Use a decimal with optional minus, digits before the point, optional fraction, optional suffix (k, %, or scientific notation like e+3 or e-4).
+E: [a,b]. Structural deep equality of two JSON values. Up to 3 levels of nesting, 5 entries per object or array, alphabetic object keys.
+F: string. Parse a duration to milliseconds. Use a decimal number (range -1000000 to 1000000, optional minus and fractional part), optional space and optional case-insensitive unit ms, s, m, h, d, w or y. Default ms.
+G: string. For a #RRGGBB input, return nearest named color and Euclidean RGB distance. Palette in order: ink #000000, rose #ff0000, snow #ffffff. First wins ties.
+H: string. Convert a domain name or email address to ASCII for domain handling using Punycode on non-ASCII domain labels. Use simple letter/digit labels separated by dots, optionally prefixed by a local part of letters, digits or dots followed by @. Unicode letters allowed. No network use.

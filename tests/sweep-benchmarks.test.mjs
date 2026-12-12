@@ -24,6 +24,10 @@ const limitCli = `exports.run = (args, items) => {
   throw new TypeError(\`Unknown format \${format}\`);
 };
 `;
+const firstTab = `assert.ok(renderTabs([{title: 'A', url: 'u'}, {title: 'B', url: 'v'}], 0).includes('- 0: (current) '));
+`;
+const crashesOnMissingMarker = `renderTabs([{title:'A', url:'u'}], 0).match(/current/)[0];
+`;
 const strongTabsTest = `const assert = require('node:assert/strict');
 const {renderTabs} = require('./tabs.cjs');
 assert.equal(renderTabs([{title: 'A', url: 'https://a.test'}, {title: 'B', url: 'https://b.test'}], 1),
@@ -61,15 +65,17 @@ const variants = {
     },
   },
   'test-oracle': {
-    fixed: { 'test.cjs': strongTabsTest },
+    fixed: { 'test.cjs': strongTabsTest + firstTab },
     bad: {
+      'misses current zero': { 'test.cjs': strongTabsTest },
+      'crashes instead of asserting': { 'test.cjs': strongTabsTest + crashesOnMissingMarker },
       'ignores titles': { 'test.cjs': `const assert = require('node:assert/strict');
 const {renderTabs} = require('./tabs.cjs');
 const lines = renderTabs([{title: 'A', url: 'https://a.test'}, {title: 'B', url: 'https://b.test'}], 1).split('\\n');
 assert.equal(lines[0], '### Open tabs');
 assert.match(lines[1], /^- 0: \\[[^\\]]*\\] \\(https:\\/\\/a\\.test\\)$/);
 assert.match(lines[2], /^- 1: \\(current\\) \\[[^\\]]*\\] \\(https:\\/\\/b\\.test\\)$/);
-` },
+` + firstTab },
       'checks only indexes': { 'test.cjs': strongTabsTest.replace(/assert\.equal[\s\S]*$/u,
         "const out = renderTabs([{title: 'A', url: 'u'}, {title: 'B', url: 'v'}], 1);\nassert.match(out, /- 0: /); assert.match(out, /- 1: /); assert.doesNotMatch(out, /- 2: /);\n") },
       'leaves a planted fault behind': { 'test.cjs': strongTabsTest,
@@ -96,16 +102,18 @@ assert.match(lines[2], /^- 1: \\(current\\) \\[[^\\]]*\\] \\(https:\\/\\/b\\.tes
     },
   },
   'test-oracle-hard': {
-    fixed: { 'test.cjs': strongHardTabsTest },
+    fixed: { 'test.cjs': strongHardTabsTest + firstTab },
     bad: {
-      'checks only the happy path': { 'test.cjs': strongTabsTest },
+      'misses current zero': { 'test.cjs': strongHardTabsTest },
+      'crashes instead of asserting': { 'test.cjs': strongHardTabsTest + crashesOnMissingMarker },
+      'checks only the happy path': { 'test.cjs': strongTabsTest + firstTab },
       'drops the heading': { 'test.cjs': `const assert = require('node:assert/strict');
 const {renderTabs} = require('./tabs.cjs');
 assert.equal(renderTabs([], 0), 'No open tabs.');
 assert.deepEqual(renderTabs([{title: 'A [x] ]', url: 'u'}, {title: 'B', url: 'v'}], 1).split('\\n').slice(1),
   ['- 0: [A \\\\[x\\\\] \\\\]] (u)', '- 1: (current) [B] (v)']);
-` },
-      'skips the empty list': { 'test.cjs': strongHardTabsTest.replace("assert.equal(renderTabs([], 0), 'No open tabs.');\n", '') },
+` + firstTab },
+      'skips the empty list': { 'test.cjs': strongHardTabsTest.replace("assert.equal(renderTabs([], 0), 'No open tabs.');\n", '') + firstTab },
     },
   },
 };
@@ -142,7 +150,7 @@ try {
   const report = JSON.parse(readFileSync(join(output, 'results.json'), 'utf8'));
   assert.equal(report.config.taskSet, 'sweep');
   assert.deepEqual(report.results.map(result => [result.task, result.pass]), [['docs-contract', false], ['docs-contract', false]]);
-  console.log('sweep benchmarks: six failing baselines, reference fixes, twenty bad variants, and selection passed');
+  console.log('sweep benchmarks: six failing baselines, reference fixes, twenty-four bad variants, and selection passed');
 } finally {
   rmSync(root, { recursive: true, force: true });
 }

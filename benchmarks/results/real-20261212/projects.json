@@ -1,0 +1,126 @@
+{
+  "projects": {
+    "A": {
+      "repo": "sindresorhus/uint8array-extras",
+      "before": "64a362bbaf02922fe6881f18515f538a2bc93a66",
+      "after": "79401bc6053d6dfeede44f9bde03a4b7821f1489",
+      "files": {
+        "index.js": [
+          "d05b08a5b41f0c2313ca7aa974372ce609f489ac",
+          "68dfe1124e140a2c5ea71b0f063df75869861fb9"
+        ]
+      }
+    },
+    "B": {
+      "repo": "sindresorhus/indent-string",
+      "before": "5a32e48a3e9ec58866abb61767bd7dd39a42e8e8",
+      "after": "55fb1b1da3a8f5d2cabf5de01f75a3e8f983fcb3",
+      "files": {
+        "index.js": [
+          "918fe8ee711a313ad556a14c0d050985a6615319",
+          "4c319902cdd23d7528e1a487063f4a1fadf8fbf5"
+        ]
+      }
+    },
+    "C": {
+      "repo": "sindresorhus/escape-goat",
+      "before": "38f9c58ba489eab97d7515f6c4973b34a59fd7f1",
+      "after": "0cb65f7ae5b8d8a264172e2e7859a4e1c71c37c1",
+      "files": {
+        "index.js": [
+          "b87b4cdcdfcb0844fbe3b9472f9eb11c06312655",
+          "32c147b58e76580c13b072d8ee6ccd56cd17de65"
+        ]
+      },
+      "type": "commonjs"
+    },
+    "D": {
+      "repo": "sindresorhus/pretty-bytes",
+      "before": "fd7eb38e1051b3da24a83ff3bde48ba15bcbbdf9",
+      "after": "059c979e92cd24fa5836ef8eb8a07006700ab53a",
+      "files": {
+        "index.js": [
+          "6a85f2f0e20c3a71d8ca2b7600f4857f4169c32f",
+          "451bb457fc458b465afe92f37af976c9e5bd61a8"
+        ]
+      }
+    },
+    "E": {
+      "repo": "sindresorhus/round-to",
+      "before": "e006ef5eccc05eca28d8f250bdfb29005f6fe228",
+      "after": "1fee72851238fd9cda1bb95a73100bae4f48bb93",
+      "files": {
+        "index.js": [
+          "31096765334a70f981d733cc2255a6270122182f",
+          "247f201bea603fd14306f568ba9e1f260bb21a1b"
+        ]
+      }
+    },
+    "F": {
+      "repo": "hughsk/flat",
+      "before": "3b3cd0a3649433f8169e0ca6946108594fee29e8",
+      "after": "2ac1b4dbbee9146ab8754c31a5ccae757d824c8e",
+      "files": {
+        "index.js": [
+          "71b85f741e8cadc607caf0a5453f5f754363a5d1",
+          "fae32e4e21b2f7488a87c9770a2ca9cee33f71ea"
+        ]
+      },
+      "type": "commonjs",
+      "dependency": {
+        "repo": "feross/is-buffer",
+        "ref": "v2.0.5",
+        "sha": "da9bfdd7dc14e3c6717a876a1d27ac72b69a6c81"
+      }
+    },
+    "G": {
+      "repo": "sindresorhus/camelcase",
+      "before": "92d7f63e63aa57c4cadd714d653c6a9fabd8131e",
+      "after": "3433c2958339b2ec3bd0f07bac7a32df5aa75b8f",
+      "files": {
+        "index.js": [
+          "fa11fa8845e6a00e7b0fc3da860cd6d21f936231",
+          "c71a9c6f3a2857eb6e6a257bb325272d4b3e8735"
+        ]
+      }
+    },
+    "H": {
+      "repo": "d3/d3-array",
+      "before": "f7ab4cb256300306e3ac93a218dfcf6da67a3722",
+      "after": "24c015e4d894ee44af6cf6a2cc9e300b1885b0d9",
+      "files": {
+        "src/nice.js": [
+          "579b418c71fcbcd5eeb8173b8599bd93b82c256c",
+          "1ef2de74a2f1ecd73ecf28384ebe9b84bb128e67"
+        ],
+        "src/ticks.js": [
+          "5868d8d20b312bd901fd3bc595d2ea9afdae2a37",
+          "5868d8d20b312bd901fd3bc595d2ea9afdae2a37"
+        ]
+      },
+      "entry": "src/nice.js"
+    },
+    "I": {
+      "repo": "sindresorhus/decamelize",
+      "before": "d8f982ac85d1313ce1b350e1f6c6d3a138f5d9ac",
+      "after": "0eb37b4e285727dfc93f375e8416775f4aa26f1d",
+      "files": {
+        "index.js": [
+          "b0d992240d0ce13b7057dc5c454d3a64544073a8",
+          "fc76057639effc0afc27e984776056e3f48702cd"
+        ]
+      }
+    },
+    "J": {
+      "repo": "sindresorhus/normalize-url",
+      "before": "ed3264484b95cd59161487ed61b60219de458053",
+      "after": "ef8df19efb52c353f539ec899e2a5f989d3c6726",
+      "files": {
+        "index.js": [
+          "cea06b3ee74a0454c4648a7ef63a758b4d39aaab",
+          "cf03d4fbdfb087e21f8a5b84c03de3c725213fc3"
+        ]
+      }
+    }
+  }
+}

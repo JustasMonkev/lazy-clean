@@ -66,9 +66,38 @@ revealing first, changing one line of executable logic where possible:
 - Remove a guard clause or early return.
 - Ignore a public option, or change a default or constant.
 - Swap the arguments or operands of a non-commutative call.
+- Change just one promised result or persisted field; keep sibling values valid.
+- Treat a valid falsy input as missing, or drop just one clause of a guard.
+- Turn rejection into a silent no-op, change the error, or write before failing.
+- Accept a stale completion or repeat an effect on retry.
 
-Prefer assertions about
-status, headers, bytes, fallback behavior, persistence, and resource lifecycle as
+For a broader challenge, freeze a short list before seeing results:
+
+1. In path and source order, generate one edit per relevant site and fault
+   kind in the order above. For example, flip each strict comparison to its
+   inclusive form and remove each guard clause separately. Use the runner's
+   fixed seed for sampling if available; otherwise take a stable prefix.
+2. Reserve space for a domain-specific fault derived from a caller that
+   mechanical edits would miss. When later behavior depends on an earlier
+   value, repeat the sequence with one valid boundary value carried all the
+   way through. For example, save a zero setting, reload it, then use it.
+3. Stay within the requested scope and budget. Record sites, replacements,
+   skipped candidates and any seed. Reuse that list for before/after
+   comparisons. Do not expand a single-fault request.
+
+For bounded witness generation, use the project's generator or the
+[layz-test case generator](../layz-test/SKILL.md#execute-and-challenge).
+Freeze selected inputs and expected results before applying any edits.
+Do not count generated probes as protection from the existing suite.
+
+For each candidate, give a distinguishing input or event sequence and the
+expected public difference. Reach the deciding guard with other conditions
+satisfied. For a state change, observe the next operation as well as the
+immediate result. Run this witness on unmodified code first; an existing
+violation is a bug candidate, not a mutant kill.
+
+Prefer assertions about status, headers, bytes, fallback behavior, persistence,
+and resource lifecycle as
 applicable. Keep the real public-to-implementation mapping in the exercised path;
 mocking away that mapping cannot prove it.
 

@@ -1,0 +1,106 @@
+{
+  "projects": {
+    "A": {
+      "repo": "simple-statistics/simple-statistics",
+      "before": "e13a4f6538f3a9f2a81726fccb9d62b6eb45516b",
+      "after": "20c4b1246754e4e9b22568a85ff12428195bc1ac",
+      "files": {
+        "src/quantile_sorted.js": [
+          "4139805f6f35e9ba52d34d9ebbf5b856c9cfa363",
+          "c553b53bee70aa898b15b3523aa97a02299d645c"
+        ]
+      },
+      "entry": "src/quantile_sorted.js"
+    },
+    "B": {
+      "repo": "davidchambers/Base64.js",
+      "before": "0048721faa641f1519c4c081725f42da2ada5e9a",
+      "after": "6239d3824f897f79d0ad55224ea648bd553ea2f0",
+      "files": {
+        "base64.js": [
+          "d5178613054b51893afbdb2c47c1bbc600928531",
+          "63dcb1da901f368af6056e74ddd847d99272f43b"
+        ]
+      },
+      "entry": "base64.js",
+      "type": "commonjs"
+    },
+    "C": {
+      "repo": "juliangruber/balanced-match",
+      "before": "6b08b36beba0c7b1225900a282506bde8ac4d52e",
+      "after": "a508f2cb510d0848684caba628355852384d85be",
+      "files": {
+        "index.js": [
+          "1685a762932558b67a4fe743c9edf77325a520eb",
+          "c67a64608df7f4d8e126c0a8eff2cc4a3d837e71"
+        ]
+      },
+      "entry": "index.js",
+      "type": "commonjs"
+    },
+    "D": {
+      "repo": "d3/d3-format",
+      "before": "6ef92e811e15504711dac6d3d98673b615b14851",
+      "after": "73413b9f965a1f8289ef7a7c7cb3ed6c3b435224",
+      "files": {
+        "src/formatTrim.js": [
+          "6806f382769682f22303d51b26cf954551552e20",
+          "b0d647b33d5e270c9719ad7817317d041ba78584"
+        ]
+      },
+      "entry": "src/formatTrim.js"
+    },
+    "E": {
+      "repo": "epoberezkin/fast-deep-equal",
+      "before": "5a472bc5bde46f446d21138c5234cd101ce6d5e0",
+      "after": "787ba533350fd0620e14845b35f013253cc48e44",
+      "files": {
+        "index.js": [
+          "1bc63da6d8970be6096df6c12c2d20c798b36bb8",
+          "27264f5b29d2f80faa29b8e77b9bfa344ce60a76"
+        ]
+      },
+      "entry": "index.js",
+      "type": "commonjs"
+    },
+    "F": {
+      "repo": "vercel/ms",
+      "before": "a2caead13ac7f9931338a1a51ab4e36ddb505e00",
+      "after": "f0bc0a2bfa34b2f4a424afaa330fd828cbf1b5b8",
+      "files": {
+        "index.js": [
+          "c0f241201cce702d2f02651c70059c4c775844d7",
+          "a1c796b150c49a003051f7dfdcbe262406eb3f69"
+        ]
+      },
+      "entry": "index.js",
+      "type": "commonjs"
+    },
+    "G": {
+      "repo": "dtao/nearest-color",
+      "before": "4ca94df7c81b66cee115f95f37c674b814adf9e9",
+      "after": "ac523990f02cdd7b91fdd273b3fd634f27a1c0c5",
+      "files": {
+        "nearestColor.js": [
+          "c38b38ef712eb6bc9c0b244dee94581403386f12",
+          "1d9497e2a821dc7bf19240b43ddfb57fc4fcfe04"
+        ]
+      },
+      "entry": "nearestColor.js",
+      "type": "commonjs"
+    },
+    "H": {
+      "repo": "mathiasbynens/punycode.js",
+      "before": "40e15ef43a44fdcb2b60fb631384168ef8e0181f",
+      "after": "92f879680551145df9be6fdc300c21c463e0a7d2",
+      "files": {
+        "punycode.js": [
+          "9ae48ba6b27e7ba09f9264e6e17895293b02e16e",
+          "72b3a62d91ca364bf09e2901a9667515b4daa3df"
+        ]
+      },
+      "entry": "punycode.js",
+      "type": "commonjs"
+    }
+  }
+}

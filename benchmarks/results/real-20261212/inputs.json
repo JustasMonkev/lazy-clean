@@ -1,0 +1,74 @@
+{
+  "blind claude-opus-5-5": {
+    "A": [[[1,1,1,2],[1,1,2]],[[1,2,3],[2,3,4]],[[0,1,255],[255]]],
+    "B": ["a\n\nb\n","x\r\n\r\ny\r\n","\n"],
+    "C": ["&amp;lt;","<a href=\"x\">'&'</a>","&#39;&quot;`&gt"],
+    "D": [999500,1000000000000000,0],
+    "E": [[0.29,2],[-1.1,1],[-0.001,2]],
+    "F": [{"z":{"y":{"x":"1.5"}},"a":0},{"b":{"d":1,"c":2},"a":{"e":""}},{"constructor":{"prototype":"x"},"valueof":1}],
+    "G": ["XMLHttpRequest","foo-BAR_baz"," ...hello   world!! "],
+    "H": [[1,2,10000],[0.1,0.3,10],[1,99,2]],
+    "I": ["parseHTTPÜber","fooÉtéBar","äpfelÖlBaum"],
+    "J": ["localhost:8080/a","https://example.com:443/x?y=1#z","HTTP://Sub.Example.COM:8080/A?b=1"]
+  },
+  "blind gpt-6.3-astra": {
+    "A": [[[1,1,1,2],[1,1,2]],[[0,255,0,255,0],[0,255,0]],[[1,2,3],[2,3,4]]],
+    "B": ["first\r\n\r\nlast\r\n","\n\nmiddle\n","a\rb c d"],
+    "C": ["&amp; &lt; &gt; &quot; &#39;","<a href=\"x&y\">'&'</a>","&amp;lt; &#x26; &unknown; &"],
+    "D": [999500,1005,1000000000000000],
+    "E": [[0.29,2],[-1.231,2],[-1e-7,4]],
+    "F": [{"z":{"b":0,"a":""},"a":{"z":-1,"b":"0"},"m":2},{"a":{"a":{"a":1,"b":2},"b":3},"aa":{"a":4},"b":5},{"constructor":{"value":"x"},"normal":{"constructor":0,"empty":""}}],
+    "G": ["XMLHttpRequest","foo-BAR_baz QUX","  --FOO..bar__URLValue--  "],
+    "H": [[0.13,0.87,5],[1.1,9.9,2],[0.000123,0.000129,10000]],
+    "I": ["XMLHttpRequest","élèveÜberStraße","fooΔΣValueБуква"],
+    "J": ["EXAMPLE.com:8080/path?next=localhost:1234","https://Sub.Example.com:8443/a:b?x=1#part","localhost:3000/api/v1/"]
+  },
+  "blind gemini-4-neon-high": {
+    "A": [[[0,0,0,1,0,0],[0,0,1,0,0]],[[254,128,255,254,128,255],[128,255]],[[1,2,3],[1,2,3,4]]],
+    "B": ["a\r\n\r\nb\r\n"," a\n\n\t\nb \n",""],
+    "C": ["&amp;lt;&lt;&gt;&quot;&#39;&#x27;&apos;&#60;","<a b=\"'&'\" c='\"&\"' d=`$&/$1`><>","😀©\u0000&#99999999;&lt;&amp&"],
+    "D": [999500000000000,12360,0],
+    "E": [[0.29,2],[-1e-15,2],[999999999999999.9,4]],
+    "F": [{"z":"0","b":{"c":{"a":0,"z":""},"a":"a.b"},"a":1},{"ab":{"c":-1.5,"cd":"null"},"a":{"bc":"true","b":{"c":0,"d":"1e2"}}},{"constructor":{"a":1,"b":{"c":"x"}},"prototype":{"a":2}}],
+    "G": ["--Foo_BAR.baz  getHTTPResponse--","XMLHttp/URL:ID's!","--- _ . !"],
+    "H": [[29.9,92.9,2],[0.3,0.7,4],[99.1234,99.1235,10000]],
+    "I": ["caféMenschÄÖÜWortПриветМир","XMLHttp2URL","_aB_Cd_eF_"],
+    "J": ["localhost:3000/a/../b//c/","HTTPS://Sub.Example.COM:8443/p:90/%7eA?b=2&a=1#h","//WWW.Example.com:80/a/./?"]
+  },
+  "source claude-opus-5-5": {
+    "A": [[[1,2,3],[2,3]],[[7],[7]],[[1,2,1,2,3],[1,2,3]]],
+    "B": ["a\r\nb","a\n\n  \nb","x y"],
+    "C": ["&lt;","&quot;&#39;","x&#39;&gt;y"],
+    "D": [999999,999.5,999950000000],
+    "E": [[0.9999999999999999,0],[123456789012345.6,2],[2.9999999999999996,4]],
+    "F": [{"constructor":{"a":1}},{"bb":1,"a":2},{"x":{"ccc":"y","d":1},"e":2}],
+    "G": ["XMLHttpRequest","foo!Bar","ABc DEf"],
+    "H": [[1,11,2],[0.15,0.85,7],[1.1,1.2,10000]],
+    "I": ["myURLStringIs","ÜberÄrgerÖl","a1B2cD"],
+    "J": ["localhost:8080/foo","example.com:8080/?b=2&a=%2F&c","http://www.example.com.:3000//a//b/?utm_x=1#:~:text=x"]
+  },
+  "source gpt-6.3-astra": {
+    "A": [[[1,2,3],[2,3]],[[0],[0]],[[1,1,1,2],[1,1,2]]],
+    "B": ["first\r\nsecond\r\n\r\nlast","a\r\nb\nc\rd\r\n","\r\n\r\n"],
+    "C": ["&lt;script&gt;","&quot;&#39;&lt;&gt;&amp;","<&lt;>\"&quot;'&#39;"],
+    "D": [999500,999.5,1005],
+    "E": [[0.9999999999999999,0],[-1.0000000000000002,2],[123456789012345.67,2]],
+    "F": [{"longkey":1,"a":2},{"constructor":{"value":7},"x":0},{"a":{"longname":1,"b":2},"c":{"d":3}}],
+    "G": ["ABc","foo!Bar","XMLHttpRequest-ABc"],
+    "H": [[0.12,0.35000000000000003,23],[0.29,0.55,26],[0.1,0.10000000000000002,10000]],
+    "I": ["caféAuLait","fooǅuroBar","version٢Number"],
+    "J": ["localhost:8080/path","LOCALHOST:3000/a?b=2&a=1","https://example.com:8443/path?next=/folder/"]
+  },
+  "source gemini-4-neon-high": {
+    "A": [[[1,2,3],[2,3]],[[1],[1]],[[1,1,2],[1,2]]],
+    "B": ["a\r\nb","a\r\n\r\nb","a b"],
+    "C": ["&lt;","&quot;&#39;&gt;","&lt;a href=&quot;x&quot;&gt;&#39;&amp;lt;&lt;/a&gt;"],
+    "D": [999999,999500,1e-7],
+    "E": [[100000000000000.75,0],[123456789012345,4],[-100000000000000.25,0]],
+    "F": [{"constructor":{"a":1}},{"bb":1,"a":2},{"a":{"bb":1,"c":2},"d":3}],
+    "G": ["foo/Bar","a/BCd","!Foo"],
+    "H": [[0.29,0.43,10],[0.1,0.14,4],[0.1,1.1,100]],
+    "I": ["caféLatte","HTTPÉclair","fooǅar"],
+    "J": ["localhost:8080","localhost:3000/a//b/?b=2&a=1","user:pass@example.com:8080"]
+  }
+}

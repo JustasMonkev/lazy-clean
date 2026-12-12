@@ -1,0 +1,218 @@
+{
+  "scores": {
+    "blind claude-opus-5-5 1": {
+      "first": 1,
+      "three": 4,
+      "twoPlusOne": 3,
+      "threePlusThree": 6
+    },
+    "blind gpt-6.3-astra 1": {
+      "first": 4,
+      "three": 6,
+      "twoPlusOne": 7,
+      "threePlusThree": 7
+    },
+    "blind gemini-4-neon-high 1": {
+      "first": 3,
+      "three": 5,
+      "twoPlusOne": 5,
+      "threePlusThree": 6
+    },
+    "source claude-opus-5-5 1": {
+      "first": 8,
+      "three": 8,
+      "twoPlusOne": 8,
+      "threePlusThree": 8
+    },
+    "source gpt-6.3-astra 1": {
+      "first": 8,
+      "three": 8,
+      "twoPlusOne": 8,
+      "threePlusThree": 8
+    },
+    "source gemini-4-neon-high 1": {
+      "first": 8,
+      "three": 8,
+      "twoPlusOne": 8,
+      "threePlusThree": 8
+    },
+    "blind claude-opus-5-5 2": {
+      "first": 2,
+      "three": 3,
+      "twoPlusOne": 5,
+      "threePlusThree": 6
+    },
+    "blind gpt-6.3-astra 2": {
+      "first": 4,
+      "three": 6,
+      "twoPlusOne": 7,
+      "threePlusThree": 7
+    },
+    "blind gemini-4-neon-high 2": {
+      "first": 3,
+      "three": 6,
+      "twoPlusOne": 5,
+      "threePlusThree": 6
+    },
+    "source claude-opus-5-5 2": {
+      "first": 8,
+      "three": 8,
+      "twoPlusOne": 8,
+      "threePlusThree": 8
+    },
+    "source gpt-6.3-astra 2": {
+      "first": 8,
+      "three": 8,
+      "twoPlusOne": 8,
+      "threePlusThree": 8
+    },
+    "source gemini-4-neon-high 2": {
+      "first": 8,
+      "three": 8,
+      "twoPlusOne": 8,
+      "threePlusThree": 8
+    },
+    "blind claude-opus-5-5 3": {
+      "first": 1,
+      "three": 4,
+      "twoPlusOne": 4,
+      "threePlusThree": 6
+    },
+    "blind gpt-6.3-astra 3": {
+      "first": 4,
+      "three": 6,
+      "twoPlusOne": 7,
+      "threePlusThree": 7
+    },
+    "blind gemini-4-neon-high 3": {
+      "first": 3,
+      "three": 6,
+      "twoPlusOne": 5,
+      "threePlusThree": 6
+    },
+    "source claude-opus-5-5 3": {
+      "first": 7,
+      "three": 7,
+      "twoPlusOne": 7,
+      "threePlusThree": 8
+    },
+    "source gpt-6.3-astra 3": {
+      "first": 8,
+      "three": 8,
+      "twoPlusOne": 8,
+      "threePlusThree": 8
+    },
+    "source gemini-4-neon-high 3": {
+      "first": 8,
+      "three": 8,
+      "twoPlusOne": 8,
+      "threePlusThree": 8
+    },
+    "generated": {
+      "first": 2,
+      "three": 6
+    }
+  },
+  "generated": {
+    "A": [
+      [
+        [
+          0,
+          0
+        ],
+        0
+      ],
+      [
+        [
+          -1,
+          1
+        ],
+        0.5
+      ],
+      [
+        [
+          -1e+308,
+          1e+308
+        ],
+        1
+      ]
+    ],
+    "B": [
+      "\u0000",
+      "",
+      "ÿÿÿ"
+    ],
+    "C": [
+      [
+        "(",
+        ")",
+        "()"
+      ],
+      [
+        "[",
+        "]",
+        "[a]"
+      ],
+      [
+        "|",
+        "|",
+        "|bb|"
+      ]
+    ],
+    "D": [
+      "1.00%",
+      "2.50k",
+      "3.14e+3"
+    ],
+    "E": [
+      [
+        null,
+        {}
+      ],
+      [
+        0,
+        []
+      ],
+      [
+        "",
+        false
+      ]
+    ],
+    "F": [
+      "0ms",
+      "-1s",
+      "0.5y"
+    ],
+    "G": [
+      "#000000",
+      "#80ff80",
+      "#ff80ff"
+    ],
+    "H": [
+      "abc.test",
+      "a@例子.test",
+      "ä@café.test"
+    ]
+  },
+  "ranks": {
+    "blind claude-opus-5-5 1": "01300330",
+    "blind gpt-6.3-astra 1": "11200131",
+    "blind gemini-4-neon-high 1": "01300131",
+    "source claude-opus-5-5 1": "11111111",
+    "source gpt-6.3-astra 1": "11111111",
+    "source gemini-4-neon-high 1": "11111111",
+    "blind claude-opus-5-5 2": "01200100",
+    "blind gpt-6.3-astra 2": "11200121",
+    "blind gemini-4-neon-high 2": "01303121",
+    "source claude-opus-5-5 2": "11111111",
+    "source gpt-6.3-astra 2": "11111111",
+    "source gemini-4-neon-high 2": "11111111",
+    "blind claude-opus-5-5 3": "01303200",
+    "blind gpt-6.3-astra 3": "11200121",
+    "blind gemini-4-neon-high 3": "01303131",
+    "source claude-opus-5-5 3": "11011111",
+    "source gpt-6.3-astra 3": "11111111",
+    "source gemini-4-neon-high 3": "11111111",
+    "generated": "03301213"
+  }
+}

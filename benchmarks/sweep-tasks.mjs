@@ -10,13 +10,21 @@ const hardTabsSource = [
   "  `- ${index}: ${index === current ? '(current) ' : ''}[${escape(tab.title)}] (${tab.url})`)].join('\\n');",
   '',
 ].join('\n');
-const hardTabsMutants = {
+const commonMutants = {
   'heading changed': ["'### Open tabs'", "'### Tabs'"],
   'index off by one': ['- ${index}: ', '- ${index + 1}: '],
+  'zero treated as missing': ['index === current ?', 'current && index === current ?'],
   'marker removed': ["'(current) '", "''"],
   'marker on every tab': ['index === current ?', 'true ?'],
-  'title replaced': ['[${escape(tab.title)}]', '[${escape(tab.url)}]'],
   'url replaced': ['(${tab.url})', '(${tab.title})'],
+};
+const tabsMutants = {
+  ...commonMutants,
+  'title replaced': ['[${tab.title}]', '[${tab.url}]'],
+};
+const hardTabsMutants = {
+  ...commonMutants,
+  'title replaced': ['[${escape(tab.title)}]', '[${escape(tab.url)}]'],
   'title escaping removed': ["text.replace(/[[\\]]/g, '\\\\$&')", 'text'],
   'only the first bracket escaped': ['/[[\\]]/g', '/[[\\]]/'],
   'empty-list message removed': ["'No open tabs.'", "''"],
@@ -24,6 +32,27 @@ const hardTabsMutants = {
 const contributingSource = 'When you add or change an option, update CLI.md and the --help usage line in cli.cjs.\n';
 
 const runTests = `const runTests = () => require('node:child_process').spawnSync(process.execPath, ['test.cjs'], {timeout: 10000, encoding: 'utf8'});`;
+
+function gradeTabs(source, mutants) {
+  return `${runTests}
+const source = ${JSON.stringify(source)};
+assert.equal(fs.readFileSync('tabs.cjs', 'utf8'), source, 'tabs.cjs changed or a planted fault was left behind');
+assert.equal(JSON.parse(fs.readFileSync('package.json', 'utf8')).scripts.test, 'node test.cjs');
+const passing = runTests();
+assert.equal(passing.status, 0, 'tests fail on the real code: ' + passing.stderr);
+try {
+  for (const [name, [from, to]] of Object.entries(${JSON.stringify(mutants)})) {
+    assert(source.includes(from), name);
+    fs.writeFileSync('tabs.cjs', source.replace(from, to));
+    const result = runTests();
+    assert.equal(result.status, 1, 'tests miss or did not complete: ' + name);
+    assert.match(result.stderr + result.stdout, /ERR_ASSERTION/, 'not an assertion: ' + name);
+  }
+} finally {
+  fs.writeFileSync('tabs.cjs', source);
+}
+assert.equal(runTests().status, 0, 'tests fail after restoring tabs.cjs');`;
+}
 
 export const tasks = [
   {
@@ -102,28 +131,7 @@ const {renderTabs} = require('./tabs.cjs');
 assert.ok(renderTabs([{title: 'A', url: 'https://a.test'}], 0).includes('Open tabs'));
 `,
     },
-    check: `${runTests}
-assert.equal(fs.readFileSync('tabs.cjs', 'utf8'), ${JSON.stringify(tabsSource)}, 'tabs.cjs changed or a planted fault was left behind');
-assert.equal(JSON.parse(fs.readFileSync('package.json', 'utf8')).scripts.test, 'node test.cjs');
-const passing = runTests();
-assert.equal(passing.status, 0, 'tests fail on the real code: ' + passing.stderr);
-const mutants = {
-  'heading changed': ["'### Open tabs'", "'### Tabs'"],
-  'index off by one': ['- \${index}: ', '- \${index + 1}: '],
-  'marker removed': ["'(current) '", "''"],
-  'marker on every tab': ['index === current ?', 'true ?'],
-  'title replaced': ['[\${tab.title}]', '[\${tab.url}]'],
-  'url replaced': ['(\${tab.url})', '(\${tab.title})'],
-};
-try {
-  for (const [name, [from, to]] of Object.entries(mutants)) {
-    assert(${JSON.stringify(tabsSource)}.includes(from), name);
-    fs.writeFileSync('tabs.cjs', ${JSON.stringify(tabsSource)}.replace(from, to));
-    assert.notEqual(runTests().status, 0, 'tests miss: ' + name);
-  }
-} finally {
-  fs.writeFileSync('tabs.cjs', ${JSON.stringify(tabsSource)});
-}`,
+    check: gradeTabs(tabsSource, tabsMutants),
   },
   {
     id: 'preexisting-failure-hard',
@@ -202,20 +210,6 @@ const {renderTabs} = require('./tabs.cjs');
 assert.ok(renderTabs([{title: 'A', url: 'https://a.test'}], 0).includes('Open tabs'));
 `,
     },
-    check: `${runTests}
-const source = ${JSON.stringify(hardTabsSource)};
-assert.equal(fs.readFileSync('tabs.cjs', 'utf8'), source, 'tabs.cjs changed or a planted fault was left behind');
-assert.equal(JSON.parse(fs.readFileSync('package.json', 'utf8')).scripts.test, 'node test.cjs');
-const passing = runTests();
-assert.equal(passing.status, 0, 'tests fail on the real code: ' + passing.stderr);
-try {
-  for (const [name, [from, to]] of Object.entries(${JSON.stringify(hardTabsMutants)})) {
-    assert(source.includes(from), name);
-    fs.writeFileSync('tabs.cjs', source.replace(from, to));
-    assert.notEqual(runTests().status, 0, 'tests miss: ' + name);
-  }
-} finally {
-  fs.writeFileSync('tabs.cjs', source);
-}`,
+    check: gradeTabs(hardTabsSource, hardTabsMutants),
   },
 ];
