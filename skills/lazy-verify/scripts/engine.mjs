@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process';
+import { realpathSync } from 'node:fs';
 import { fail, LIMIT } from './protocol.mjs';
 
 // The controller owns this process group. Target children and partial manifests
@@ -89,8 +90,14 @@ export function launch(node, args, { cwd, home, timeout, input = '' }) {
 }
 
 export async function negotiate(engine, options) {
-  const runtime = await launch(engine.node, ['--version'], { ...options, timeout: 5000 });
-  if (runtime.status !== 0 || !runtime.bytes.toString().startsWith(`v${engine.nodeMajor}.`)) {
+  let version = null;
+  if (engine.node === process.execPath || engine.node === realpathSync(process.execPath)) {
+    version = process.version;
+  } else {
+    const runtime = await launch(engine.node, ['--version'], { ...options, timeout: 5000 });
+    if (runtime.status === 0) version = runtime.bytes.toString();
+  }
+  if (!version || !version.startsWith(`v${engine.nodeMajor}.`)) {
     fail('ENGINE_RUNTIME_UNSUPPORTED', 'Approved Node major does not match runtime');
   }
   return launch(engine.node, [engine.entry, 'integration', 'capabilities', '--protocol', 'lazy-clean.verify/1'], { ...options, timeout: 5000 });
