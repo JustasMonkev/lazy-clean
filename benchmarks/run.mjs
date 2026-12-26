@@ -1,7 +1,7 @@
 import { spawn, spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { randomUUID } from 'node:crypto';
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, lstatSync, writeFileSync } from 'node:fs';
+import { cpSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -55,6 +55,28 @@ process.stdout.write(${JSON.stringify(complete)});`], cwd, '', 10000);
     error: result.error || (result.status === 0 && !completed ? 'incomplete grader' : null) };
 }
 
+const activeStops = new Set();
+
+function interruptActive() {
+  for (const stop of [...activeStops]) stop('interrupted');
+}
+
+function registerStop(stop) {
+  if (activeStops.size === 0) {
+    process.on('SIGINT', interruptActive);
+    process.on('SIGTERM', interruptActive);
+  }
+  activeStops.add(stop);
+}
+
+function unregisterStop(stop) {
+  activeStops.delete(stop);
+  if (activeStops.size === 0) {
+    process.removeListener('SIGINT', interruptActive);
+    process.removeListener('SIGTERM', interruptActive);
+  }
+}
+
 export function runAgent(command, cwd, prompt, timeoutMs) {
   return new Promise((done) => {
     const child = spawn(command[0], command.slice(1), { cwd, detached: process.platform !== 'win32', stdio: 'pipe' });
@@ -75,9 +97,7 @@ export function runAgent(command, cwd, prompt, timeoutMs) {
       }
       killTimer = setTimeout(() => { child.stdout.destroy(); child.stderr.destroy(); }, 1000);
     };
-    const interrupt = () => stop('interrupted');
-    process.once('SIGINT', interrupt);
-    process.once('SIGTERM', interrupt);
+    registerStop(stop);
     const timer = setTimeout(() => stop('timeout'), timeoutMs);
     for (const stream of ['stdout', 'stderr']) {
       child[stream].on('data', chunk => {
@@ -91,8 +111,7 @@ export function runAgent(command, cwd, prompt, timeoutMs) {
     child.on('close', (status, signal) => {
       clearTimeout(timer);
       clearTimeout(killTimer);
-      process.removeListener('SIGINT', interrupt);
-      process.removeListener('SIGTERM', interrupt);
+      unregisterStop(stop);
       done({ status, signal, error: failure, ms: Date.now() - started,
         stdout: Buffer.concat(chunks.stdout).toString(), stderr: Buffer.concat(chunks.stderr).toString() });
     });
@@ -139,15 +158,17 @@ export function metrics(stdout) {
 
 export async function main(args) {
   if (args.length < 1 || args.length > 3 || args.includes('--help')) {
-    console.log('Usage: node benchmarks/run.mjs <config.json> [new-output-dir] [task-id]\nConfig: {"command":["agent","args"],"model":"exact model id","trials":3,"timeoutMs":180000,"mode":"full"}');
+    console.log('Usage: node benchmarks/run.mjs <config.json> [new-output-dir] [task-id]\nConfig: {"command":["agent","args"],"model":"exact model id","trials":3,"timeoutMs":180000,"mode":"full","concurrency":1}');
     return args.includes('--help') ? 0 : 2;
   }
   const config = JSON.parse(readFileSync(args[0], 'utf8'));
-  const { command, model, trials = 3, timeoutMs = 180000, mode = 'full', taskSet = 'core' } = config;
+  const { command, model, trials = 3, timeoutMs = 180000, mode = 'full', taskSet = 'core', concurrency = 1 } = config;
   if (!Array.isArray(command) || !command.length || command.some(x => typeof x !== 'string' || x.includes('\0')) || !command[0]
     || typeof model !== 'string' || !model.trim() || !Number.isInteger(trials) || trials < 1 || trials > 10
-    || !Number.isInteger(timeoutMs) || timeoutMs < 100 || timeoutMs > 600000 || !['lite', 'full', 'ultra'].includes(mode) || !['core', 'solid', 'implementation', 'hidden', 'sweep'].includes(taskSet)) {
-    throw new Error('invalid command, model, trials (1–10), timeoutMs (100–600000), mode, or taskSet');
+    || !Number.isInteger(timeoutMs) || timeoutMs < 100 || timeoutMs > 600000 || !['lite', 'full', 'ultra'].includes(mode)
+    || !['core', 'solid', 'implementation', 'hidden', 'sweep'].includes(taskSet)
+    || !Number.isInteger(concurrency) || concurrency < 1 || concurrency > 16) {
+    throw new Error('invalid command, model, trials (1–10), timeoutMs (100–600000), mode, taskSet, or concurrency (1–16)');
   }
   const tasks = {core: coreTasks, solid: solidTasks, implementation: implementationTasks, hidden: hiddenTasks, sweep: sweepTasks}[taskSet];
   const selected = args[2] ? tasks.filter(task => task.id === args[2]) : tasks;
@@ -155,15 +176,41 @@ export async function main(args) {
   const output = args[1] ? resolve(args[1]) : mkdtempSync(join(tmpdir(), 'lazy-eval-'));
   if (args[1]) mkdirSync(output);
   const report = { schema: 1, created: new Date().toISOString(), commit: git(root, ['rev-parse', 'HEAD']).trim(),
-    dirty: git(root, ['status', '--porcelain']).length > 0, config: { command, model, trials, timeoutMs, mode, taskSet }, results: [] };
-  const save = () => writeFileSync(join(output, 'results.json'), JSON.stringify(report, null, 2) + '\n');
-  save();
+    dirty: git(root, ['status', '--porcelain']).length > 0, config: { command, model, trials, timeoutMs, mode, taskSet, concurrency }, results: [] };
+  const jobs = [];
   for (const [taskIndex, task] of selected.entries()) {
     for (let trial = 1; trial <= trials; trial++) {
       for (const arm of (trial + taskIndex) % 2 ? ['off', 'on'] : ['on', 'off']) {
+        jobs.push({ task, trial, arm });
+      }
+    }
+  }
+  const orderedResults = new Array(jobs.length);
+  const save = () => {
+    report.results = orderedResults.filter(Boolean);
+    writeFileSync(join(output, 'results.json'), JSON.stringify(report, null, 2) + '\n');
+  };
+  save();
+  let nextIndex = 0;
+  let aborted = false;
+  const templatesRoot = mkdtempSync(join(tmpdir(), 'lazy-eval-templates-'));
+  const templates = new Map();
+  try {
+    for (const task of selected) {
+      const templateDir = join(templatesRoot, task.id);
+      prepare(task, templateDir);
+      templates.set(task.id, templateDir);
+    }
+    const workerCount = Math.min(concurrency, jobs.length);
+    await Promise.all(Array.from({ length: workerCount }, async () => {
+      while (!aborted) {
+        const index = nextIndex++;
+        if (index >= jobs.length) return;
+        const { task, trial, arm } = jobs[index];
         const dir = join(output, `${task.id}-${trial}-${arm}`);
         const cwd = join(dir, 'work');
-        prepare(task, cwd);
+        mkdirSync(dir, { recursive: true });
+        cpSync(templates.get(task.id), cwd, { recursive: true });
         const prompt = `Work only in this task workspace. Do not read benchmark files or other task workspaces. Implement the request and run local tests. Do not install dependencies.\n\n${task.prompt}\n\n${arm === 'on' ? getLazyInstructions(mode) : ''}`;
         writeFileSync(join(dir, 'prompt.txt'), prompt);
         const before = sourceBytes(cwd);
@@ -177,13 +224,19 @@ export async function main(args) {
         writeFileSync(join(dir, 'grade.txt'), verdict.output);
         const result = { task: task.id, trial, arm, pass: run.status === 0 && !run.error && !measured.agentError && verdict.pass,
           status: run.status, error: interrupted ? 'interrupted' : run.error, gradeError: verdict.error, ms: run.ms, sourceBytesBefore: before, sourceBytesAfter: interrupted ? null : sourceBytes(cwd), ...measured };
-        report.results.push(result);
+        orderedResults[index] = result;
         save();
         console.log(`${task.id} ${trial} ${arm}: ${result.pass ? 'PASS' : 'FAIL'} (${run.ms}ms)`);
-        if (interrupted) return 130;
+        if (interrupted) {
+          aborted = true;
+          return;
+        }
       }
-    }
+    }));
+  } finally {
+    rmSync(templatesRoot, { recursive: true, force: true });
   }
+  if (aborted) return 130;
   console.log(`Evidence: ${join(output, 'results.json')}. Compare correctness first; cost/time/size only for paired passing runs. No automatic improvement claim.`);
   return 0;
 }
