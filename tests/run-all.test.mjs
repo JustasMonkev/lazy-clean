@@ -263,6 +263,155 @@ process.exitCode = await runSuites({
   }));
 }
 
+await check("terminates suite descendants before returning 130 on SIGTERM", () => withTempDir(async (dir) => {
+  const grandchildTmp = join(dir, "grandchild.tmp");
+  const grandchildPidFile = join(dir, "grandchild.pid");
+  const grandchildScript = join(dir, "grandchild.mjs");
+  const parentScript = join(dir, "parent.mjs");
+
+  writeFileSync(grandchildScript, `import { renameSync, writeFileSync } from "node:fs";
+process.on("SIGTERM", () => {});
+writeFileSync(${JSON.stringify(grandchildTmp)}, String(process.pid));
+renameSync(${JSON.stringify(grandchildTmp)}, ${JSON.stringify(grandchildPidFile)});
+const keepAlive = setInterval(() => {}, 1000);
+setTimeout(() => {
+  clearInterval(keepAlive);
+  process.exit(2);
+}, 15_000);
+`);
+  writeFileSync(parentScript, `import { spawn } from "node:child_process";
+const child = spawn(process.execPath, [${JSON.stringify(grandchildScript)}], { stdio: "ignore" });
+const keepAlive = setInterval(() => {}, 1000);
+setTimeout(() => {
+  clearInterval(keepAlive);
+  child.kill("SIGKILL");
+  process.exit(2);
+}, 15_000);
+`);
+
+  let grandchildPid = null;
+  const cleanupGrandchild = () => {
+    if (!grandchildPid) return;
+    try {
+      process.kill(grandchildPid, "SIGKILL");
+    } catch (error) {
+      if (error.code !== "ESRCH") throw error;
+    }
+  };
+
+  if (process.platform === "win32") {
+    const stdout = createCollector();
+    const stderr = createCollector();
+    const aborted = new AbortController();
+    const runPromise = runSuites({
+      serial: [],
+      parallel: [[parentScript]],
+      stdout: stdout.stream,
+      stderr: stderr.stream,
+    }).finally(() => aborted.abort());
+    try {
+      await waitForFile(dir, "grandchild.pid", aborted.signal);
+      grandchildPid = Number(readFileSync(grandchildPidFile, "utf8"));
+      process.emit("SIGTERM");
+      const code = await runPromise;
+      assert.equal(code, 130);
+      assert.throws(() => process.kill(grandchildPid, 0), { code: "ESRCH" });
+    } finally {
+      cleanupGrandchild();
+    }
+    return;
+  }
+
+  const harnessFile = join(dir, "grandchild-harness.mjs");
+  writeFileSync(harnessFile, `import { runSuites } from ${JSON.stringify(RUN_ALL_URL)};
+process.exitCode = await runSuites({
+  serial: [],
+  parallel: [${JSON.stringify([parentScript])}],
+});
+`);
+
+  const runner = spawn(process.execPath, [harnessFile], {
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  const aborted = new AbortController();
+  const closePromise = waitForClose(runner).finally(() => aborted.abort());
+  try {
+    await waitForFile(dir, "grandchild.pid", aborted.signal);
+    grandchildPid = Number(readFileSync(grandchildPidFile, "utf8"));
+    runner.kill("SIGTERM");
+    const result = await closePromise;
+    assert.equal(result.status, 130, `stderr:\n${result.stderr}\nstdout:\n${result.stdout}`);
+    assert.equal(result.signal, null);
+    assert.throws(() => process.kill(grandchildPid, 0), { code: "ESRCH" });
+  } catch (error) {
+    runner.kill("SIGKILL");
+    throw error;
+  } finally {
+    cleanupGrandchild();
+  }
+}));
+
+await check("preserves explicit LAZY_TEST_WORKERS=1 without overlapping parallel suites", () => withTempDir(async (dir) => {
+  const eventsFile = join(dir, "events.log");
+  const serialSuite = join(dir, "serial.mjs");
+  const parallel1 = join(dir, "parallel-1.mjs");
+  const parallel2 = join(dir, "parallel-2.mjs");
+
+  writeFileSync(serialSuite, `import { appendFileSync } from "node:fs";
+appendFileSync(${JSON.stringify(eventsFile)}, \`serial:\${process.env.LAZY_TEST_WORKERS ?? ""}\\n\`);
+`);
+  writeFileSync(parallel1, `import { appendFileSync } from "node:fs";
+appendFileSync(${JSON.stringify(eventsFile)}, \`parallel-1:start:\${process.env.LAZY_TEST_WORKERS ?? ""}\\n\`);
+await new Promise((resolve) => setTimeout(resolve, 60));
+appendFileSync(${JSON.stringify(eventsFile)}, "parallel-1:end\\n");
+`);
+  writeFileSync(parallel2, `import { appendFileSync } from "node:fs";
+appendFileSync(${JSON.stringify(eventsFile)}, \`parallel-2:start:\${process.env.LAZY_TEST_WORKERS ?? ""}\\n\`);
+await new Promise((resolve) => setTimeout(resolve, 60));
+appendFileSync(${JSON.stringify(eventsFile)}, "parallel-2:end\\n");
+`);
+
+  const stdout1 = createCollector();
+  const stderr1 = createCollector();
+  const code1 = await runSuites({
+    serial: [[serialSuite]],
+    parallel: [[parallel1], [parallel2]],
+    stdout: stdout1.stream,
+    stderr: stderr1.stream,
+    env: { ...process.env, LAZY_TEST_WORKERS: "1" },
+  });
+
+  assert.equal(code1, 0);
+  assert.equal(stderr1.read(), "");
+  assert.match(stdout1.read(), /3 test suites passed \([^)]*, 1 workers\)/u);
+  assert.deepEqual(readFileSync(eventsFile, "utf8").trim().split("\n"), [
+    "serial:1",
+    "parallel-1:start:1",
+    "parallel-1:end",
+    "parallel-2:start:1",
+    "parallel-2:end",
+  ]);
+
+  writeFileSync(eventsFile, "");
+  const stdout2 = createCollector();
+  const stderr2 = createCollector();
+  const code2 = await runSuites({
+    serial: [[serialSuite]],
+    parallel: [[parallel1], [parallel2]],
+    stdout: stdout2.stream,
+    stderr: stderr2.stream,
+    env: { ...process.env, LAZY_TEST_WORKERS: "2" },
+  });
+
+  assert.equal(code2, 0);
+  assert.equal(stderr2.read(), "");
+  assert.match(stdout2.read(), /3 test suites passed \([^)]*, 2 workers\)/u);
+  const events2 = readFileSync(eventsFile, "utf8").trim().split("\n");
+  assert.equal(events2[0], "serial:2");
+  const parallelStarts = events2.filter((line) => line.includes(":start:")).sort();
+  assert.deepEqual(parallelStarts, ["parallel-1:start:1", "parallel-2:start:1"]);
+}));
+
 if (failures > 0) {
   console.error(`\n${failures} test(s) failed`);
   process.exitCode = 1;

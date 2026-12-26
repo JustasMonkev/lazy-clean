@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import os from "node:os";
 import { pathToFileURL } from "node:url";
 
@@ -25,23 +25,66 @@ const parallelSuites = [
   ["tests/run-all.test.mjs"],
 ];
 
+const CANCEL_ESCALATION_MS = 250;
+const CANCEL_DEADLINE_MS = 1000;
+const GROUP_POLL_MS = 20;
+
+function signalGroup(child, signal) {
+  if (!child.pid) return false;
+  try {
+    process.kill(-child.pid, signal);
+    return true;
+  } catch (error) {
+    if (error.code === "ESRCH") return false;
+    child.kill(signal);
+    return true;
+  }
+}
+
+function isGroupAlive(pid) {
+  if (!pid) return false;
+  try {
+    process.kill(-pid, 0);
+    return true;
+  } catch (error) {
+    return error.code !== "ESRCH";
+  }
+}
+
+function killWindowsTree(child) {
+  if (child.pid) {
+    const result = spawnSync("taskkill", ["/pid", String(child.pid), "/T", "/F"], {
+      timeout: 5000,
+      stdio: "ignore",
+      windowsHide: true,
+    });
+    if (!result.error && result.status === 0) return;
+  }
+  child.kill();
+}
+
 export async function runSuites({
   serial = serialSuites,
   parallel = parallelSuites,
   stdout = process.stdout,
   stderr = process.stderr,
+  env = process.env,
 } = {}) {
   const suites = [...serial, ...parallel];
   const cpuCount = typeof os.availableParallelism === "function" ? os.availableParallelism() : os.cpus().length;
-  const workers = Math.max(1, Math.min(parallel.length, cpuCount, 4));
-  const perSuiteWorkers = Math.max(1, Math.floor(cpuCount / workers));
+  const requestedWorkers = Number(env.LAZY_TEST_WORKERS);
+  const totalBudget = Number.isInteger(requestedWorkers) && requestedWorkers > 0 ? requestedWorkers : cpuCount;
+  const workers = Math.max(1, Math.min(parallel.length, totalBudget, 4));
+  const perSuiteWorkers = Math.max(1, Math.floor(totalBudget / workers));
+  const grouped = process.platform !== "win32";
   const active = new Set();
   let aborted = false;
 
   function cancelAll() {
+    if (aborted) return;
     aborted = true;
-    for (const child of active) {
-      child.kill("SIGTERM");
+    for (const entry of active) {
+      entry.cancel();
     }
   }
 
@@ -53,16 +96,65 @@ export async function runSuites({
       const started = performance.now();
       const child = spawn(process.execPath, args, {
         stdio: ["ignore", "pipe", "pipe"],
-        env: { ...process.env, ...extraEnv },
+        env: { ...env, ...extraEnv },
+        detached: grouped,
       });
-      active.add(child);
       const out = [];
       const err = [];
+      let settled = false;
+      let cancelled = false;
+      let closeResult = null;
+      let escalationTimer;
+      let deadlineTimer;
+      let groupPollTimer;
+
+      function finish(result) {
+        if (settled) return;
+        settled = true;
+        clearTimeout(escalationTimer);
+        clearTimeout(deadlineTimer);
+        clearInterval(groupPollTimer);
+        active.delete(entry);
+        resolve(result);
+      }
+
+      const entry = {
+        cancel() {
+          if (settled || cancelled) return;
+          cancelled = true;
+          if (grouped) {
+            signalGroup(child, "SIGTERM");
+            escalationTimer = setTimeout(() => {
+              if (!signalGroup(child, "SIGKILL") && closeResult) {
+                finish(closeResult);
+              }
+            }, CANCEL_ESCALATION_MS);
+          } else {
+            killWindowsTree(child);
+          }
+          deadlineTimer = setTimeout(() => {
+            if (grouped) signalGroup(child, "SIGKILL");
+            else if (child.exitCode === null && child.signalCode === null) child.kill("SIGKILL");
+            child.stdout.destroy();
+            child.stderr.destroy();
+            child.unref();
+            finish(closeResult ?? {
+              label: args.at(-1),
+              status: 1,
+              signal: "SIGKILL",
+              ms: Math.round(performance.now() - started),
+              stdout: Buffer.concat(out).toString("utf8"),
+              stderr: Buffer.concat(err).toString("utf8"),
+            });
+          }, CANCEL_DEADLINE_MS);
+        },
+      };
+
+      active.add(entry);
       child.stdout.on("data", (chunk) => out.push(chunk));
       child.stderr.on("data", (chunk) => err.push(chunk));
       child.on("error", (error) => {
-        active.delete(child);
-        resolve({
+        finish({
           label: args.at(-1),
           status: 1,
           ms: Math.round(performance.now() - started),
@@ -71,15 +163,22 @@ export async function runSuites({
         });
       });
       child.on("close", (status, signal) => {
-        active.delete(child);
-        resolve({
+        if (settled) return;
+        closeResult = {
           label: args.at(-1),
           status: status ?? 1,
           signal,
           ms: Math.round(performance.now() - started),
           stdout: Buffer.concat(out).toString("utf8"),
           stderr: Buffer.concat(err).toString("utf8"),
-        });
+        };
+        if (cancelled && grouped && isGroupAlive(child.pid)) {
+          groupPollTimer = setInterval(() => {
+            if (!isGroupAlive(child.pid)) finish(closeResult);
+          }, GROUP_POLL_MS);
+          return;
+        }
+        finish(closeResult);
       });
     });
   }
