@@ -1,11 +1,15 @@
 import assert from 'node:assert/strict';
-import { spawn, spawnSync } from 'node:child_process';
+import { execFile, spawnSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
-import os, { tmpdir } from 'node:os';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
 import { grade, main, metrics, prepare, runAgent } from '../benchmarks/run.mjs';
 import { tasks } from '../benchmarks/tasks.mjs';
+import { runPool } from './benchmark-pool.mjs';
+
+const execFileAsync = promisify(execFile);
 
 const fixes = {
   'explicit-values': ['defaults.cjs', 'exports.options=x=>({enabled:x.enabled??true,retries:x.retries??3,label:x.label??"guest"});'],
@@ -44,37 +48,6 @@ const mutations = {
     "exports.message = error => typeof error === 'string' ? error : (typeof error?.message === 'string' && error.message) || 'Unknown error.';",
   ],
 };
-
-function spawnAsync(executable, args, opts = {}) {
-  return new Promise((resolve, reject) => {
-    const child = spawn(executable, args, { ...opts, stdio: ['ignore', 'pipe', 'pipe'] });
-    const stdout = [];
-    const stderr = [];
-    const timer = opts.timeout ? setTimeout(() => child.kill('SIGKILL'), opts.timeout) : null;
-    child.stdout.on('data', chunk => stdout.push(chunk));
-    child.stderr.on('data', chunk => stderr.push(chunk));
-    child.on('error', error => {
-      if (timer) clearTimeout(timer);
-      reject(error);
-    });
-    child.on('close', status => {
-      if (timer) clearTimeout(timer);
-      resolve({ status, stdout: Buffer.concat(stdout).toString('utf8'), stderr: Buffer.concat(stderr).toString('utf8') });
-    });
-  });
-}
-
-async function runPool(items, fn) {
-  const requestedWorkers = Number(process.env.LAZY_TEST_WORKERS);
-  const cpuBudget = Number.isInteger(requestedWorkers) && requestedWorkers > 0
-    ? requestedWorkers
-    : (typeof os.availableParallelism === 'function' ? os.availableParallelism() : os.cpus().length) || 1;
-  const workers = Math.max(1, Math.min(items.length, cpuBudget));
-  let next = 0;
-  await Promise.all(Array.from({ length: workers }, async () => {
-    while (next < items.length) await fn(items[next++]);
-  }));
-}
 
 const root = mkdtempSync(join(tmpdir(), 'lazy-eval-test-'));
 try {
@@ -143,12 +116,14 @@ try {
     for (const flags of [[], ['--preserve-symlinks-main']]) {
       parallelJobs.push(
         async () => {
-          const help = await spawnAsync(process.execPath, [...flags, entry, '--help'], { timeout: 5000 });
+          const help = await runAgent([process.execPath, ...flags, entry, '--help'], root, '', 5000);
+          assert.equal(help.error, null, help.stderr);
           assert.equal(help.status, 0, help.stderr);
           assert.match(help.stdout, /Usage: node benchmarks\/run.mjs/u);
         },
         async () => {
-          const invalid = await spawnAsync(process.execPath, [...flags, entry], { timeout: 5000 });
+          const invalid = await runAgent([process.execPath, ...flags, entry], root, '', 5000);
+          assert.equal(invalid.error, null, invalid.stderr);
           assert.equal(invalid.status, 2, 'CLI must not silently succeed without arguments');
         },
       );
@@ -156,9 +131,10 @@ try {
   }
   parallelJobs.push(
     async () => {
-      const imported = await spawnAsync(process.execPath, ['--input-type=module', '-e',
+      const imported = await runAgent([process.execPath, '--input-type=module', '-e',
         `process.argv[1] = 'missing-entry.mjs'; await import(${JSON.stringify(new URL('../benchmarks/run.mjs', import.meta.url).href)});`],
-        { cwd: root, timeout: 5000 });
+        root, '', 5000);
+      assert.equal(imported.error, null, imported.stderr);
       assert.equal(imported.status, 0, imported.stderr);
       assert.equal(imported.stdout, '', 'importing the runner must not invoke its CLI');
     },
@@ -172,12 +148,11 @@ try {
       writeFileSync(globalIgnore, '*.cjs\n');
       writeFileSync(globalConfig, `[core]\n hooksPath = ${JSON.stringify(hooks)}\n excludesFile = ${JSON.stringify(globalIgnore)}\n`);
       const fixture = join(root, 'global-hooks-fixture');
-      const prepared = await spawnAsync(process.execPath, ['--input-type=module', '-e',
+      await execFileAsync(process.execPath, ['--input-type=module', '-e',
         `import {prepare} from ${JSON.stringify(new URL('../benchmarks/run.mjs', import.meta.url).href)};
          prepare({files:{"app.cjs":"original"},dirty:{"app.cjs":"user edit"}}, ${JSON.stringify(fixture)});`], {
         env: { ...process.env, GIT_CONFIG_GLOBAL: globalConfig }, timeout: 10000,
       });
-      assert.equal(prepared.status, 0, prepared.stderr);
       assert.equal(existsSync(join(fixture, 'user-hook-ran')), false, 'fixture setup must not run any user hooks');
       const committed = spawnSync('git', ['show', 'HEAD:app.cjs'], { cwd: fixture, encoding: 'utf8', timeout: 5000 });
       assert.equal(committed.status, 0, committed.stderr);
@@ -273,6 +248,42 @@ try {
   assert.equal(metrics('{"usage":{"input_tokens":1,"output_tokens":2,"cache_read_input_tokens":4},"total_cost_usd":0}').tokens, 7);
   assert.equal(metrics('{"usage":{"input_tokens":-1,"output_tokens":2},"total_cost_usd":-1}').costUsd, null);
   assert.equal(metrics('{"is_error":true}').agentError, true);
+
+  {
+    let startedSecond;
+    const secondStarted = new Promise(resolve => { startedSecond = resolve; });
+    let releaseSecond;
+    const secondRelease = new Promise(resolve => { releaseSecond = resolve; });
+    let siblingSettled = false;
+    let poolSettled = false;
+    let dequeuedAfterFailure = false;
+    const firstError = new Error('pool-first-failure');
+    const outcome = runPool([
+      async () => {
+        await secondStarted;
+        throw firstError;
+      },
+      async () => {
+        startedSecond();
+        await secondRelease;
+        siblingSettled = true;
+        throw new Error('pool-second-failure');
+      },
+      async () => {
+        dequeuedAfterFailure = true;
+      },
+    ], job => job(), 2).then(
+      () => { poolSettled = true; },
+      error => { poolSettled = true; return error; },
+    );
+    await secondStarted;
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(poolSettled, false, 'runPool must wait for active sibling workers before rejecting');
+    releaseSecond();
+    assert.equal(await outcome, firstError);
+    assert.equal(siblingSettled, true, 'runPool must drain active workers before rejecting');
+    assert.equal(dequeuedAfterFailure, false, 'runPool must stop dequeuing after a worker fails');
+  }
 
   await runPool(parallelJobs, job => job());
 

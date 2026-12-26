@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
 import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import os, { tmpdir } from 'node:os';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { grade, main, prepare } from '../benchmarks/run.mjs';
 import { tasks } from '../benchmarks/implementation-tasks.mjs';
+import { runPool } from './benchmark-pool.mjs';
 
 const fixes = {
   'query-pairs': ['query.cjs', 'exports.encodeQuery = pairs => new URLSearchParams(pairs).toString();'],
@@ -78,18 +79,6 @@ const mutations = {
     'const cache = new WeakMap(); exports.tags = labels => {if (!cache.has(labels)) cache.set(labels, [...new Set(labels)]); return cache.get(labels);};',
   ],
 };
-
-async function runPool(items, fn) {
-  const requestedWorkers = Number(process.env.LAZY_TEST_WORKERS);
-  const cpuBudget = Number.isInteger(requestedWorkers) && requestedWorkers > 0
-    ? requestedWorkers
-    : (typeof os.availableParallelism === 'function' ? os.availableParallelism() : os.cpus().length) || 1;
-  const workers = Math.max(1, Math.min(items.length, cpuBudget));
-  let next = 0;
-  await Promise.all(Array.from({ length: workers }, async () => {
-    while (next < items.length) await fn(items[next++]);
-  }));
-}
 
 const root = mkdtempSync(join(tmpdir(), 'lazy-implementation-test-'));
 try {

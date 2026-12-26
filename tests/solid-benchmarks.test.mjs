@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
 import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import os, { tmpdir } from 'node:os';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { grade, main, prepare } from '../benchmarks/run.mjs';
 import { tasks } from '../benchmarks/solid-tasks.mjs';
+import { runPool } from './benchmark-pool.mjs';
 
 const fixes = {
   'dependency-duplication': ['selection.cjs', 'exports.hasExclusive = suite => suite.hasOnly();'],
@@ -47,18 +48,6 @@ const mutations = {
   'readonly-consumer': fixes['readonly-consumer'][1].replace('return directory.list()', 'const list = directory.list; return list()'),
   'necessary-guard': fixes['necessary-guard'][1].replace('  if (body === undefined) return;\n', ''),
 };
-
-async function runPool(items, fn) {
-  const requestedWorkers = Number(process.env.LAZY_TEST_WORKERS);
-  const cpuBudget = Number.isInteger(requestedWorkers) && requestedWorkers > 0
-    ? requestedWorkers
-    : (typeof os.availableParallelism === 'function' ? os.availableParallelism() : os.cpus().length) || 1;
-  const workers = Math.max(1, Math.min(items.length, cpuBudget));
-  let next = 0;
-  await Promise.all(Array.from({ length: workers }, async () => {
-    while (next < items.length) await fn(items[next++]);
-  }));
-}
 
 const root = mkdtempSync(join(tmpdir(), 'lazy-solid-test-'));
 try {
