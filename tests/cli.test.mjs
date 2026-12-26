@@ -152,7 +152,7 @@ fs.realpathSync.native = observe(realpath.native);
 require('node:module').syncBuiltinESMExports();
 `);
     const result = await spawnAsync(process.execPath, ["--require", preload, CHECKER, "plain-source.ts"],
-      { cwd: dir, encoding: "utf8", timeout: 5000 });
+      { cwd: dir, timeout: 5000 });
     assert.equal(result.status, 0, result.stderr);
     assert.doesNotMatch(result.stderr, /unexpected source realpath/u);
   } finally {
@@ -684,8 +684,8 @@ check("--since keeps only findings on lines the diff added", async () => {
   assert.doesNotMatch(since.stdout, /type assertion review/u, "pre-existing findings stay out of scope");
 });
 
-check("--since preserves source coverage across Git presentation settings", async () => {
-  await Promise.all(["nul", "external", "textconv", "relative", "assertion", "angle"].map(async (mode) => {
+for (const mode of ["nul", "external", "textconv", "relative", "assertion", "angle"])
+  check(`--since preserves source coverage across Git presentation settings (${mode})`, async () => {
     const repo = join(root, `source-coverage-${mode}`);
     mkdirSync(join(repo, "src"), { recursive: true });
     const git = (...args) => execFileAsync("git", ["-c", "commit.gpgsign=false", ...args], { cwd: repo, encoding: "utf8" });
@@ -712,8 +712,7 @@ check("--since preserves source coverage across Git presentation settings", asyn
     assert.equal(findings.length, 1, mode);
     assert.equal(findings[0].rule, assertion ? "require-safety-comment-for-type-assertion" : "no-any", mode);
     if (assertion) assert.equal(findings[0].endLine, 3);
-  }));
-});
+  });
 
 check("--since fails if source or changed-line scope changes during scanning", async () => {
   if (process.platform === "win32") return;
@@ -746,7 +745,7 @@ process.exit(result.status ?? 2);
     writeFileSync(counter, "0");
     writeFileSync(file, "export const stable = 2;\n");
     const result = await spawnAsync(process.execPath, [CHECKER, "--since=HEAD", "app.ts"], {
-      cwd: repo, encoding: "utf8", env: { ...process.env, PATH: `${shim}:${process.env.PATH}`, SLOP_TEST_DIFF: String(timing) },
+      cwd: repo, env: { ...process.env, PATH: `${shim}:${process.env.PATH}`, SLOP_TEST_DIFF: String(timing) },
     });
     assert.equal(result.status, 2, result.stderr || result.stdout);
     assert.match(result.stderr, timing === 1 ? /changed-line scope changed during scan/u : /source changed during scan/u);
@@ -1031,7 +1030,7 @@ check("runs when invoked through a symlinked path", async () => {
     console.log("skip symlink invocation (symlinks unavailable)");
     return;
   }
-  const result = await spawnAsync(process.execPath, [link, "slop.ts"], { cwd: root, encoding: "utf8" });
+  const result = await spawnAsync(process.execPath, [link, "slop.ts"], { cwd: root });
   assert.equal(result.status, 1, `silent no-op through a symlink: ${JSON.stringify(result.stdout)}`);
   assert.match(result.stdout, /type assertion review/u);
 });
@@ -1046,7 +1045,7 @@ check("a symlink loop terminates instead of hanging", async () => {
     console.log("skip symlink loop (symlinks unavailable)");
     return;
   }
-  const result = await spawnAsync(process.execPath, [CHECKER, loop], { cwd: root, encoding: "utf8", timeout: 20_000 });
+  const result = await spawnAsync(process.execPath, [CHECKER, loop], { cwd: root, timeout: 20_000 });
   assert.notEqual(result.signal, "SIGTERM");
   // 1, not 2: the tree is readable, so the loop must not be reported as a
   // failed scan, and the one file in it must be counted once.
@@ -1299,22 +1298,22 @@ check("--explain rejects repeated values before printing an explanation", async 
   }
 });
 
-check("help does not hide invalid explanation values", async () => {
-  await Promise.all(["--help", "-h"].flatMap((help) => [
-    ...["no-such-rule", "", "constructor"].flatMap((id) =>
-      [[help, `--explain=${id}`], [`--explain=${id}`, help]].map(async (args) => {
+for (const help of ["--help", "-h"]) {
+  for (const id of ["no-such-rule", "", "constructor"]) {
+    for (const args of [[help, `--explain=${id}`], [`--explain=${id}`, help]])
+      check(`help does not hide invalid explanation values (${args.join(" ")})`, async () => {
         const result = await run(args);
         assert.equal(result.status, 2);
         assert.equal(result.stdout, "");
         assert.match(result.stderr, /not a rule id/u);
-      })),
-    (async () => {
-      const result = await run([help, "--explain=no-any"]);
-      assert.equal(result.status, 0);
-      assert.match(result.stdout, /Usage:/u);
-    })(),
-  ]));
-});
+      });
+  }
+  check(`help prints usage alongside valid --explain (${help} --explain=no-any)`, async () => {
+    const result = await run([help, "--explain=no-any"]);
+    assert.equal(result.status, 0);
+    assert.match(result.stdout, /Usage:/u);
+  });
+}
 
 check("heuristic documentation rules stay review-only in explanations", async () => {
   for (const id of ["no-emoji", "no-obvious-doc-comments", "no-narration-comments", "no-change-note-comments"]) {
@@ -1590,7 +1589,7 @@ try {
   const requestedWorkers = Number(process.env.LAZY_TEST_WORKERS);
   const cpuBudget = Number.isInteger(requestedWorkers) && requestedWorkers > 0
     ? requestedWorkers
-    : (typeof os.availableParallelism === "function" ? os.availableParallelism() : os.cpus().length) || 1;
+    : (typeof os.availableParallelism === "function" ? os.availableParallelism() : os.cpus().length);
   const workers = Math.max(1, Math.min(checks.length, cpuBudget));
   const results = new Array(checks.length);
   let next = 0;
