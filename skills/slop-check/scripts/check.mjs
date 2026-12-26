@@ -3363,7 +3363,8 @@ function collectFiles(entry, scan, root, scopePath) {
   scan.files.set(key, { file: entry, scopePath, root, oversized: stats.size > MAX_FILE_BYTES });
 }
 
-const SPECIAL_GIT_CONFIG = /^[ \t]*(?:(?:bare|worktreeConfig)[ \t]*(?:=[ \t]*["']?(?:true|yes|on|1)\b|(?=\r?$|[#;]))|worktree[ \t]*=)/imu;
+const SPECIAL_GIT_CONFIG =
+  /^[ \t]*(?:\[(?:[^"\]\r\n]|"(?:\\.|[^"\\\r\n])*")*\][ \t]*)*(?:\[include(?:If)?(?=[ \t."\]])|(?:bare|worktreeConfig)[ \t]*(?:=(?![ \t]*(?:false|no|off|0|"(?:false|no|off|0)?")?[ \t]*(?:\r?$|[#;]))|(?=\r?$|[#;]))|worktree[ \t]*(?:=|(?=\r?$|[#;])))/imu;
 
 function hasSpecialGitConfig(gitDir) {
   const configPaths = [join(gitDir, "config"), join(gitDir, "config.worktree")];
@@ -3371,7 +3372,9 @@ function hasSpecialGitConfig(gitDir) {
   if (existsSync(commonPath)) {
     configPaths.push(join(resolve(gitDir, readFileSync(commonPath, "utf8").trim()), "config"));
   }
-  return configPaths.some((configPath) => existsSync(configPath) && SPECIAL_GIT_CONFIG.test(readFileSync(configPath, "utf8")));
+  return configPaths.some(
+    (configPath) => existsSync(configPath) && SPECIAL_GIT_CONFIG.test(readFileSync(configPath, "utf8").replace(/^\uFEFF/u, "")),
+  );
 }
 
 function repositoryRoot() {

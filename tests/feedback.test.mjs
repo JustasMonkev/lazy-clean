@@ -291,6 +291,76 @@ try {
         );
       }
     })(),
+    (async () => {
+      if (process.platform === 'win32') return;
+      const sameLineRepo = join(root, 'same-line-config-repo');
+      const workDir = join(sameLineRepo, 'work');
+      initRepo(sameLineRepo);
+      mkdirSync(join(workDir, 'generated'), { recursive: true });
+      writeFileSync(join(workDir, '.gitignore'), 'generated/\n');
+      writeFileSync(join(workDir, 'generated/skip.ts'), 'export const ignored: any = 1;\n');
+      writeFileSync(join(workDir, 'clean.ts'), 'export const ok = 1;\n');
+      const configPath = join(sameLineRepo, '.git', 'config');
+      const baseConfig = readFileSync(configPath, 'utf8');
+      const shim = makeGitShim('same-line-config-shim');
+
+      writeFileSync(configPath, `${baseConfig}\n[core] worktree = ${workDir}\n`);
+      const sameLineRes = await runNode([CHECKER_SRC, '.', '--json'], { cwd: workDir, env: shim.env() });
+      assert.equal(sameLineRes.status, 0, sameLineRes.stderr + sameLineRes.stdout);
+      assert.deepEqual(JSON.parse(sameLineRes.stdout), []);
+      assert.equal(
+        shim.calls().some((line) => line.includes('rev-parse --show-toplevel')),
+        true,
+        `same-line [core] worktree must fall back to git rev-parse --show-toplevel; got: ${shim.calls().join('\n')}`,
+      );
+
+      const cleanFile = join(sameLineRepo, 'clean.ts');
+      writeFileSync(cleanFile, 'export const ok = 1;\n');
+      const extraConfig = join(root, 'included-worktree.gitconfig');
+      writeFileSync(extraConfig, `[core]\n\tworktree = ${workDir}\n`);
+
+      for (const [label, snippet, scanArgs, scanCwd] of [
+        ['same-line bare = true', '[core] bare = true\n', ['--json', '--', cleanFile], sameLineRepo],
+        ['same-line implicit bare', '[core] bare\n', ['--json', '--', cleanFile], sameLineRepo],
+        ['same-line worktreeConfig', '[extensions] worktreeConfig = true\n', ['--json', '--', cleanFile], sameLineRepo],
+        ['quoted bracket header before worktree', `[branch "a]b"] [core] worktree = ${workDir}\n`, ['.', '--json'], workDir],
+        ['include directive', `[include]\n\tpath = ${extraConfig}\n`, ['.', '--json'], workDir],
+        ['includeIf directive', `[includeIf "gitdir:${sameLineRepo}/"]\n\tpath = ${extraConfig}\n`, ['.', '--json'], workDir],
+      ]) {
+        shim.reset();
+        writeFileSync(configPath, `${baseConfig}\n${snippet}`);
+        const res = await runNode([CHECKER_SRC, ...scanArgs], { cwd: scanCwd, env: shim.env() });
+        assert.equal(res.status, 0, `${label}: ${res.stderr + res.stdout}`);
+        assert.deepEqual(JSON.parse(res.stdout), [], label);
+        assert.equal(
+          shim.calls().some((line) => line.includes('rev-parse --show-toplevel')),
+          true,
+          `${label} must fall back to git rev-parse --show-toplevel; got: ${shim.calls().join('\n')}`,
+        );
+      }
+
+      shim.reset();
+      writeFileSync(
+        configPath,
+        [
+          '[core]',
+          '\trepositoryformatversion = 0',
+          '\tfilemode = true',
+          '\tbare = false',
+          '# [core] worktree = /tmp/ignored-comment',
+          '; [core] bare = true',
+          '# [include]',
+          '; [includeIf "gitdir:/tmp/"]',
+          '[core] # bare = true',
+          '[core] bare = false # bare = true',
+          '',
+        ].join('\n'),
+      );
+      const fastRes = await runNode([CHECKER_SRC, '--json', '--', cleanFile], { cwd: sameLineRepo, env: shim.env() });
+      assert.equal(fastRes.status, 0, fastRes.stderr + fastRes.stdout);
+      assert.deepEqual(JSON.parse(fastRes.stdout), []);
+      assert.deepEqual(shim.calls(), [], `normal config with comments must stay on 0-git fast path; got: ${shim.calls().join('\n')}`);
+    })(),
   ]);
   console.log('feedback: failed, malformed, killed, missing, declaration-skip, and git-free single-file scans passed');
 } finally {
