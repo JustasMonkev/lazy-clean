@@ -124,7 +124,7 @@ function baseEnv(extra = {}) {
 const requestedWorkers = Number(process.env.LAZY_TEST_WORKERS);
 const cpuBudget = Number.isInteger(requestedWorkers) && requestedWorkers > 0
   ? requestedWorkers
-  : (typeof os.availableParallelism === "function" ? os.availableParallelism() : os.cpus().length) || 1;
+  : typeof os.availableParallelism === "function" ? os.availableParallelism() : os.cpus().length;
 const CONCURRENCY = Math.max(1, Math.min(cpuBudget, 10));
 let homeSeq = 0;
 function uniqueHome(prefix) {
