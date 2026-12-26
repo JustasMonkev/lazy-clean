@@ -4,13 +4,15 @@ import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSy
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { runPool } from './benchmark-pool.mjs';
 
 const HOOK_SRC = fileURLToPath(new URL('../hooks/edit-check.js', import.meta.url));
 const INPUT_SRC = fileURLToPath(new URL('../hooks/lazy-input.js', import.meta.url));
 const CHECKER_SRC = fileURLToPath(new URL('../skills/slop-check/scripts/check.mjs', import.meta.url));
+const NODE_TIMEOUT_MS = 20000;
 const root = mkdtempSync(join(tmpdir(), 'lazy-feedback-'));
 
-function runNode(args, { cwd, env, input, timeout = 5000 } = {}) {
+function runNode(args, { cwd, env, input, timeout = NODE_TIMEOUT_MS } = {}) {
   return new Promise((resolve, reject) => {
     const child = spawn(process.execPath, args, { cwd, env, stdio: ['pipe', 'pipe', 'pipe'] });
     const stdout = [];
@@ -95,8 +97,8 @@ try {
     'process.kill(process.pid, "SIGKILL");',
   ];
 
-  await Promise.all([
-    ...failureSources.map(async (source, index) => {
+  await runPool([
+    ...failureSources.map((source, index) => async () => {
       const { hook, file } = makeSandbox(`fail-${index}`, source);
       const result = await runNode([hook], { input: JSON.stringify({ tool_input: { file_path: file } }) });
       assert.equal(result.status, 0, result.stderr);
@@ -106,19 +108,19 @@ try {
       assert.match(output.hookSpecificOutput.additionalContext, /check failed/u);
       assert.match(output.hookSpecificOutput.additionalContext, /--since=HEAD/u);
     }),
-    (async () => {
+    async () => {
       const { hook, file } = makeSandbox('clean', 'console.log("[]");');
       const clean = await runNode([hook], { input: JSON.stringify({ tool_input: { file_path: file } }) });
       assert.equal(clean.status, 0, clean.stderr);
       assert.equal(clean.stdout, '', 'a valid clean scan must stay quiet');
-    })(),
-    (async () => {
+    },
+    async () => {
       const { hook, file } = makeSandbox('missing', null);
       const missing = await runNode([hook], { input: JSON.stringify({ tool_input: { file_path: file } }) });
       assert.equal(missing.status, 0);
       assert.match(JSON.parse(missing.stdout).hookSpecificOutput.additionalContext, /check failed/u);
-    })(),
-    (async () => {
+    },
+    async () => {
       const { dir, hook } = makeSandbox('declaration-skip', 'process.exitCode = 2;');
       for (const name of ['types.d.ts', 'types.d.mts', 'types.d.cts']) {
         const decl = join(dir, name);
@@ -127,11 +129,11 @@ try {
         assert.equal(res.status, 0, res.stderr);
         assert.equal(res.stdout, '', `${name} must skip spawning the checker`);
       }
-    })(),
-    (async () => {
+    },
+    async () => {
       const { hook, file } = makeSandbox('closed-pipe', null);
       const closed = spawn(process.execPath, [hook], { stdio: ['pipe', 'pipe', 'pipe'] });
-      const deadline = setTimeout(() => closed.kill('SIGKILL'), 5000);
+      const deadline = setTimeout(() => closed.kill('SIGKILL'), NODE_TIMEOUT_MS);
       closed.stdout.destroy();
       closed.stdin.end(JSON.stringify({ tool_input: { file_path: file } }));
       try {
@@ -139,8 +141,8 @@ try {
       } finally {
         clearTimeout(deadline);
       }
-    })(),
-    (async () => {
+    },
+    async () => {
       if (process.platform === 'win32') return;
       const repo = join(root, 'git-skip-repo');
       initRepo(repo);
@@ -167,8 +169,8 @@ try {
       const dirRes = await runNode([CHECKER_SRC, '.', '--json'], { cwd: repo, env: shim.env() });
       assert.equal(dirRes.status, 1, dirRes.stderr);
       assert.equal(JSON.parse(dirRes.stdout).some((finding) => finding.path.includes('ignored-dir')), false);
-    })(),
-    (async () => {
+    },
+    async () => {
       if (process.platform === 'win32') return;
       const mainRepo = join(root, 'wt-main');
       const linkedDir = join(root, 'wt-linked');
@@ -207,8 +209,8 @@ try {
         true,
         `commondir worktreeConfig must fall back to git rev-parse --show-toplevel; got: ${shim.calls().join('\n')}`,
       );
-    })(),
-    (async () => {
+    },
+    async () => {
       if (process.platform === 'win32') return;
       const repo = join(root, 'worktree-config-repo');
       const workDir = join(repo, 'work');
@@ -231,8 +233,8 @@ try {
         true,
         `worktreeConfig must fall back to git rev-parse --show-toplevel; got: ${shim.calls().join('\n')}`,
       );
-    })(),
-    (async () => {
+    },
+    async () => {
       if (process.platform === 'win32') return;
       const wtRepo = join(root, 'core-worktree-repo');
       const workDir = join(wtRepo, 'work');
@@ -268,8 +270,8 @@ try {
         true,
         `core.bare must fall back to git rev-parse --show-toplevel; got: ${bareShim.calls().join('\n')}`,
       );
-    })(),
-    (async () => {
+    },
+    async () => {
       if (process.platform === 'win32') return;
       const envRepo = join(root, 'env-fallback-repo');
       initRepo(envRepo);
@@ -290,8 +292,8 @@ try {
           `${name} must fall back to git rev-parse --show-toplevel; got: ${shim.calls().join('\n')}`,
         );
       }
-    })(),
-    (async () => {
+    },
+    async () => {
       if (process.platform === 'win32') return;
       const sameLineRepo = join(root, 'same-line-config-repo');
       const workDir = join(sameLineRepo, 'work');
@@ -360,8 +362,8 @@ try {
       assert.equal(fastRes.status, 0, fastRes.stderr + fastRes.stdout);
       assert.deepEqual(JSON.parse(fastRes.stdout), []);
       assert.deepEqual(shim.calls(), [], `normal config with comments must stay on 0-git fast path; got: ${shim.calls().join('\n')}`);
-    })(),
-  ]);
+    },
+  ], (task) => task());
   console.log('feedback: failed, malformed, killed, missing, declaration-skip, and git-free single-file scans passed');
 } finally {
   rmSync(root, { recursive: true, force: true });
