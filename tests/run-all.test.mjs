@@ -88,6 +88,22 @@ function waitForClose(child, timeoutMs = 5000) {
   });
 }
 
+function isProcessRunning(pid) {
+  try {
+    process.kill(pid, 0);
+  } catch (error) {
+    if (error.code === "ESRCH") return false;
+    throw error;
+  }
+  if (process.platform !== "linux") return true;
+  try {
+    return !/^State:[ \t]+[ZX]\b/mu.test(readFileSync(`/proc/${pid}/status`, "utf8"));
+  } catch (error) {
+    if (error.code === "ENOENT" || error.code === "ESRCH") return false;
+    throw error;
+  }
+}
+
 await check("runs serial suites isolated first, then parallel suites with LAZY_TEST_WORKERS", () => withTempDir(async (dir) => {
   const eventsFile = join(dir, "events.log");
   const serial1 = join(dir, "serial-1.mjs");
@@ -226,11 +242,12 @@ writeFileSync(${JSON.stringify(neverStartedFile)}, "started");
       }).finally(() => aborted.abort());
       await waitForFile(dir, "ready.pid", aborted.signal);
       const childPid = Number(readFileSync(readyFile, "utf8"));
+      assert.equal(isProcessRunning(childPid), true);
       process.emit(signal);
       const code = await runPromise;
       assert.equal(code, 130);
       assert.equal(existsSync(neverStartedFile), false);
-      assert.throws(() => process.kill(childPid, 0), { code: "ESRCH" });
+      assert.equal(isProcessRunning(childPid), false);
       return;
     }
 
@@ -250,12 +267,13 @@ process.exitCode = await runSuites({
     try {
       await waitForFile(dir, "ready.pid", aborted.signal);
       const childPid = Number(readFileSync(readyFile, "utf8"));
+      assert.equal(isProcessRunning(childPid), true);
       runner.kill(signal);
       const result = await closePromise;
       assert.equal(result.status, 130, `stderr:\n${result.stderr}\nstdout:\n${result.stdout}`);
       assert.equal(result.signal, null);
       assert.equal(existsSync(neverStartedFile), false);
-      assert.throws(() => process.kill(childPid, 0), { code: "ESRCH" });
+      assert.equal(isProcessRunning(childPid), false);
     } catch (error) {
       runner.kill("SIGKILL");
       throw error;
@@ -312,10 +330,11 @@ setTimeout(() => {
     try {
       await waitForFile(dir, "grandchild.pid", aborted.signal);
       grandchildPid = Number(readFileSync(grandchildPidFile, "utf8"));
+      assert.equal(isProcessRunning(grandchildPid), true);
       process.emit("SIGTERM");
       const code = await runPromise;
       assert.equal(code, 130);
-      assert.throws(() => process.kill(grandchildPid, 0), { code: "ESRCH" });
+      assert.equal(isProcessRunning(grandchildPid), false);
     } finally {
       cleanupGrandchild();
     }
@@ -338,11 +357,12 @@ process.exitCode = await runSuites({
   try {
     await waitForFile(dir, "grandchild.pid", aborted.signal);
     grandchildPid = Number(readFileSync(grandchildPidFile, "utf8"));
+    assert.equal(isProcessRunning(grandchildPid), true);
     runner.kill("SIGTERM");
     const result = await closePromise;
     assert.equal(result.status, 130, `stderr:\n${result.stderr}\nstdout:\n${result.stdout}`);
     assert.equal(result.signal, null);
-    assert.throws(() => process.kill(grandchildPid, 0), { code: "ESRCH" });
+    assert.equal(isProcessRunning(grandchildPid), false);
   } catch (error) {
     runner.kill("SIGKILL");
     throw error;
