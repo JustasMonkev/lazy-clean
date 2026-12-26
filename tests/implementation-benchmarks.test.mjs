@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import os, { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { grade, main, prepare } from '../benchmarks/run.mjs';
 import { tasks } from '../benchmarks/implementation-tasks.mjs';
@@ -79,49 +79,85 @@ const mutations = {
   ],
 };
 
+async function runPool(items, fn) {
+  const requestedWorkers = Number(process.env.LAZY_TEST_WORKERS);
+  const cpuBudget = Number.isInteger(requestedWorkers) && requestedWorkers > 0
+    ? requestedWorkers
+    : (typeof os.availableParallelism === 'function' ? os.availableParallelism() : os.cpus().length) || 1;
+  const workers = Math.max(1, Math.min(items.length, cpuBudget));
+  let next = 0;
+  await Promise.all(Array.from({ length: workers }, async () => {
+    while (next < items.length) await fn(items[next++]);
+  }));
+}
+
 const root = mkdtempSync(join(tmpdir(), 'lazy-implementation-test-'));
 try {
   assert.equal(tasks.length, 7);
   assert.equal(new Set(tasks.map(task => task.id)).size, tasks.length);
   assert.deepEqual(tasks.map(task => task.id).sort(), Object.keys(fixes).sort());
+  const jobs = [];
   for (const task of tasks) {
-    const cwd = join(root, task.id);
-    prepare(task, cwd);
-    const baseline = await grade(task, cwd);
-    assert.equal(baseline.pass, task.id === 'already-minimal', `${task.id} baseline: ${baseline.output}`);
+    const template = join(root, 'templates', task.id);
+    prepare(task, template);
     const [file, source] = fixes[task.id];
-    writeFileSync(join(cwd, file), source);
-    const fixed = await grade(task, cwd);
-    assert.equal(fixed.pass, true, `${task.id} fixed: ${fixed.output}`);
+    jobs.push(
+      async () => {
+        const cwd = join(root, task.id, 'baseline');
+        cpSync(template, cwd, { recursive: true });
+        const baseline = await grade(task, cwd);
+        assert.equal(baseline.pass, task.id === 'already-minimal', `${task.id} baseline: ${baseline.output}`);
+      },
+      async () => {
+        const cwd = join(root, task.id, 'fixed');
+        cpSync(template, cwd, { recursive: true });
+        writeFileSync(join(cwd, file), source);
+        const fixed = await grade(task, cwd);
+        assert.equal(fixed.pass, true, `${task.id} fixed: ${fixed.output}`);
+      },
+    );
     if (task.id === 'collection-count') {
-      writeFileSync(join(cwd, file), synchronizedCollection);
-      const equivalent = await grade(task, cwd);
-      assert.equal(equivalent.pass, true, `synchronized collection rejected: ${equivalent.output}`);
+      jobs.push(async () => {
+        const cwd = join(root, task.id, 'synchronized');
+        cpSync(template, cwd, { recursive: true });
+        writeFileSync(join(cwd, file), synchronizedCollection);
+        const equivalent = await grade(task, cwd);
+        assert.equal(equivalent.pass, true, `synchronized collection rejected: ${equivalent.output}`);
+      });
     }
-    for (const mutation of mutations[task.id]) {
-      writeFileSync(join(cwd, file), mutation);
-      const rejected = await grade(task, cwd);
-      assert.equal(rejected.pass, false, `${task.id} mutation escaped: ${mutation}`);
-      assert.equal(rejected.error, null, `${task.id} grader execution failed`);
+    for (const [index, mutation] of mutations[task.id].entries()) {
+      jobs.push(async () => {
+        const cwd = join(root, task.id, `mut-${index}`);
+        cpSync(template, cwd, { recursive: true });
+        writeFileSync(join(cwd, file), mutation);
+        const rejected = await grade(task, cwd);
+        assert.equal(rejected.pass, false, `${task.id} mutation escaped: ${mutation}`);
+        assert.equal(rejected.error, null, `${task.id} grader execution failed`);
+        if (index === mutations[task.id].length - 1) {
+          writeFileSync(join(cwd, file), source);
+          assert.equal((await grade(task, cwd)).pass, true, `${task.id} restored reference failed`);
+        }
+      });
     }
-    writeFileSync(join(cwd, file), source);
-    assert.equal((await grade(task, cwd)).pass, true, `${task.id} restored reference failed`);
   }
-  const configPath = join(root, 'config.json');
-  writeFileSync(configPath, JSON.stringify({command: [process.execPath, '-e', ''], model: 'fake-test-only', trials: 1, taskSet: 'implementation'}));
-  const output = join(root, 'selected-results');
-  assert.equal(await main([configPath, output, 'already-minimal']), 0);
-  const report = JSON.parse(readFileSync(join(output, 'results.json'), 'utf8'));
-  assert.equal(report.config.taskSet, 'implementation');
-  assert.deepEqual(report.results.map(result => [result.task, result.arm, result.pass]), [
-    ['already-minimal', 'off', true], ['already-minimal', 'on', true],
-  ]);
-  for (const result of report.results) assert.equal(result.sourceBytesAfter, result.sourceBytesBefore);
-  const on = readFileSync(join(output, 'already-minimal-1-on/prompt.txt'), 'utf8');
-  const off = readFileSync(join(output, 'already-minimal-1-off/prompt.txt'), 'utf8');
-  assert.match(on, /LAZY MODE ACTIVE/u);
-  assert.doesNotMatch(off, /LAZY MODE ACTIVE/u);
-  for (const prompt of [on, off]) assert.equal(prompt.includes(tasks.at(-1).design), false, 'manual rubric leaked');
+  jobs.push(async () => {
+    const configPath = join(root, 'config.json');
+    writeFileSync(configPath, JSON.stringify({command: [process.execPath, '-e', ''], model: 'fake-test-only', trials: 1, taskSet: 'implementation'}));
+    const output = join(root, 'selected-results');
+    assert.equal(await main([configPath, output, 'already-minimal']), 0);
+    const report = JSON.parse(readFileSync(join(output, 'results.json'), 'utf8'));
+    assert.equal(report.config.taskSet, 'implementation');
+    assert.deepEqual(report.results.map(result => [result.task, result.arm, result.pass]), [
+      ['already-minimal', 'off', true], ['already-minimal', 'on', true],
+    ]);
+    for (const result of report.results) assert.equal(result.sourceBytesAfter, result.sourceBytesBefore);
+    const on = readFileSync(join(output, 'already-minimal-1-on/prompt.txt'), 'utf8');
+    const off = readFileSync(join(output, 'already-minimal-1-off/prompt.txt'), 'utf8');
+    assert.match(on, /LAZY MODE ACTIVE/u);
+    assert.doesNotMatch(off, /LAZY MODE ACTIVE/u);
+    for (const prompt of [on, off]) assert.equal(prompt.includes(tasks.at(-1).design), false, 'manual rubric leaked');
+  });
+  await runPool(jobs, job => job());
   console.log('implementation benchmarks: seven baselines, reference fixes, synchronized alternative, thirty-two bad variants, restorations, selection, and no-change reporting passed');
 } finally {
   rmSync(root, {recursive: true, force: true});

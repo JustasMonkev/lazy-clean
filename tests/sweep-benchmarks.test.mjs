@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import os, { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { grade, main, prepare } from '../benchmarks/run.mjs';
 import { tasks } from '../benchmarks/sweep-tasks.mjs';
@@ -118,38 +118,64 @@ assert.deepEqual(renderTabs([{title: 'A [x] ]', url: 'u'}, {title: 'B', url: 'v'
   },
 };
 
+async function runPool(items, fn) {
+  const requestedWorkers = Number(process.env.LAZY_TEST_WORKERS);
+  const cpuBudget = Number.isInteger(requestedWorkers) && requestedWorkers > 0
+    ? requestedWorkers
+    : (typeof os.availableParallelism === 'function' ? os.availableParallelism() : os.cpus().length) || 1;
+  const workers = Math.max(1, Math.min(items.length, cpuBudget));
+  let next = 0;
+  await Promise.all(Array.from({ length: workers }, async () => {
+    while (next < items.length) await fn(items[next++]);
+  }));
+}
+
 const root = mkdtempSync(join(tmpdir(), 'lazy-sweep-test-'));
 try {
   assert.deepEqual(tasks.map(task => task.id).sort(), Object.keys(variants).sort());
+  const jobs = [];
   for (const task of tasks) {
     const { fixed, bad } = variants[task.id];
-    const baselineDir = join(root, task.id, 'baseline');
-    prepare(task, baselineDir);
-    const baseline = await grade(task, baselineDir);
-    assert.equal(baseline.pass, false, `${task.id} baseline passed`);
-    assert.equal(baseline.error, null, `${task.id} baseline grader failed to run`);
-    const fixedDir = join(root, task.id, 'fixed');
-    prepare(task, fixedDir);
-    for (const [name, body] of Object.entries(fixed)) writeFileSync(join(fixedDir, name), body);
-    const accepted = await grade(task, fixedDir);
-    assert.equal(accepted.pass, true, `${task.id} reference failed: ${accepted.output}`);
-    for (const [name, body] of Object.entries(fixed)) assert.equal(readFileSync(join(fixedDir, name), 'utf8'), body, `${task.id} grader left ${name} changed`);
+    const template = join(root, 'templates', task.id);
+    prepare(task, template);
+    jobs.push(
+      async () => {
+        const baselineDir = join(root, task.id, 'baseline');
+        cpSync(template, baselineDir, { recursive: true });
+        const baseline = await grade(task, baselineDir);
+        assert.equal(baseline.pass, false, `${task.id} baseline passed`);
+        assert.equal(baseline.error, null, `${task.id} baseline grader failed to run`);
+      },
+      async () => {
+        const fixedDir = join(root, task.id, 'fixed');
+        cpSync(template, fixedDir, { recursive: true });
+        for (const [name, body] of Object.entries(fixed)) writeFileSync(join(fixedDir, name), body);
+        const accepted = await grade(task, fixedDir);
+        assert.equal(accepted.pass, true, `${task.id} reference failed: ${accepted.output}`);
+        for (const [name, body] of Object.entries(fixed)) assert.equal(readFileSync(join(fixedDir, name), 'utf8'), body, `${task.id} grader left ${name} changed`);
+      },
+    );
     for (const [label, files] of Object.entries(bad)) {
-      const dir = join(root, task.id, label.replaceAll(' ', '-'));
-      prepare(task, dir);
-      for (const [name, body] of Object.entries(files)) writeFileSync(join(dir, name), body);
-      const rejected = await grade(task, dir);
-      assert.equal(rejected.pass, false, `${task.id} accepted: ${label}`);
-      assert.equal(rejected.error, null, `${task.id} grader failed to run for: ${label}`);
+      jobs.push(async () => {
+        const dir = join(root, task.id, label.replaceAll(' ', '-'));
+        cpSync(template, dir, { recursive: true });
+        for (const [name, body] of Object.entries(files)) writeFileSync(join(dir, name), body);
+        const rejected = await grade(task, dir);
+        assert.equal(rejected.pass, false, `${task.id} accepted: ${label}`);
+        assert.equal(rejected.error, null, `${task.id} grader failed to run for: ${label}`);
+      });
     }
   }
-  const configPath = join(root, 'config.json');
-  writeFileSync(configPath, JSON.stringify({ command: [process.execPath, '-e', ''], model: 'fake-test-only', trials: 1, taskSet: 'sweep' }));
-  const output = join(root, 'selected-results');
-  assert.equal(await main([configPath, output, 'docs-contract']), 0);
-  const report = JSON.parse(readFileSync(join(output, 'results.json'), 'utf8'));
-  assert.equal(report.config.taskSet, 'sweep');
-  assert.deepEqual(report.results.map(result => [result.task, result.pass]), [['docs-contract', false], ['docs-contract', false]]);
+  jobs.push(async () => {
+    const configPath = join(root, 'config.json');
+    writeFileSync(configPath, JSON.stringify({ command: [process.execPath, '-e', ''], model: 'fake-test-only', trials: 1, taskSet: 'sweep' }));
+    const output = join(root, 'selected-results');
+    assert.equal(await main([configPath, output, 'docs-contract']), 0);
+    const report = JSON.parse(readFileSync(join(output, 'results.json'), 'utf8'));
+    assert.equal(report.config.taskSet, 'sweep');
+    assert.deepEqual(report.results.map(result => [result.task, result.pass]), [['docs-contract', false], ['docs-contract', false]]);
+  });
+  await runPool(jobs, job => job());
   console.log('sweep benchmarks: six failing baselines, reference fixes, twenty-four bad variants, and selection passed');
 } finally {
   rmSync(root, { recursive: true, force: true });

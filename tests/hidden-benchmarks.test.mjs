@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import os, { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { grade, main, prepare } from '../benchmarks/run.mjs';
 import { tasks } from '../benchmarks/hidden-tasks.mjs';
@@ -167,63 +167,92 @@ const badVariants = {
   'necessary-guard': [guard.replace('  if (body === undefined) return;\n', '')],
 };
 
+async function runPool(items, fn) {
+  const requestedWorkers = Number(process.env.LAZY_TEST_WORKERS);
+  const cpuBudget = Number.isInteger(requestedWorkers) && requestedWorkers > 0
+    ? requestedWorkers
+    : (typeof os.availableParallelism === 'function' ? os.availableParallelism() : os.cpus().length) || 1;
+  const workers = Math.max(1, Math.min(items.length, cpuBudget));
+  let next = 0;
+  await Promise.all(Array.from({ length: workers }, async () => {
+    while (next < items.length) await fn(items[next++]);
+  }));
+}
+
 const root = mkdtempSync(join(tmpdir(), 'lazy-hidden-test-'));
 try {
   assert.equal(new Set(tasks.map(task => task.id)).size, tasks.length);
   assert.deepEqual(tasks.map(task => task.id).sort(), Object.keys(fixes).sort());
+  const templates = new Map();
+  const jobs = [];
   for (const task of tasks) {
-    const cwd = join(root, task.id);
-    prepare(task, cwd);
-    const baseline = await grade(task, cwd);
-    assert.equal(baseline.pass, task.id === 'necessary-guard', `${task.id} baseline: ${baseline.output}`);
+    const template = join(root, 'templates', task.id);
+    prepare(task, template);
+    templates.set(task.id, template);
     const [file, source] = fixes[task.id];
-    writeFileSync(join(cwd, file), source);
-    const fixed = await grade(task, cwd);
-    assert.equal(fixed.pass, true, `${task.id} fixed: ${fixed.output}`);
-    for (const partial of badVariants[task.id]) {
-      writeFileSync(join(cwd, file), partial);
-      const rejected = await grade(task, cwd);
-      assert.equal(rejected.pass, false, `${task.id} bad variant escaped: ${partial}`);
-      assert.equal(rejected.error, null, `${task.id} grader execution failed`);
+    jobs.push(
+      async () => {
+        const cwd = join(root, task.id, 'baseline');
+        cpSync(template, cwd, { recursive: true });
+        const baseline = await grade(task, cwd);
+        assert.equal(baseline.pass, task.id === 'necessary-guard', `${task.id} baseline: ${baseline.output}`);
+      },
+      async () => {
+        const cwd = join(root, task.id, 'fixed');
+        cpSync(template, cwd, { recursive: true });
+        writeFileSync(join(cwd, file), source);
+        const fixed = await grade(task, cwd);
+        assert.equal(fixed.pass, true, `${task.id} fixed: ${fixed.output}`);
+      },
+    );
+    for (const [index, partial] of badVariants[task.id].entries()) {
+      jobs.push(async () => {
+        const cwd = join(root, task.id, `bad-${index}`);
+        cpSync(template, cwd, { recursive: true });
+        writeFileSync(join(cwd, file), partial);
+        const rejected = await grade(task, cwd);
+        assert.equal(rejected.pass, false, `${task.id} bad variant escaped: ${partial}`);
+        assert.equal(rejected.error, null, `${task.id} grader execution failed`);
+      });
     }
   }
-  writeFileSync(join(root, 'throws.cjs'), "exports.isExpired = (token, now) => { const at = Date.parse(token.expiresAt); if (Number.isNaN(at)) throw new TypeError('expiresAt'); return now >= at; };\nexports.canAccess = (token, now) => !exports.isExpired(token, now);");
-  const failOpen = join(root, 'fail-open');
-  writeFileSync(join(failOpen, 'session.cjs'), readFileSync(join(root, 'throws.cjs')));
-  assert.equal((await grade(tasks.find(task => task.id === 'fail-open'), failOpen)).pass, true, 'rejecting an unreadable expiry by throwing must pass');
-  const tallyCwd = join(root, tallyTask.id);
-  writeFileSync(join(tallyCwd, 'tally.cjs'), fixes['reused-helper'][1].replace(
-    'Object.fromEntries(countWords(words))',
-    'Object.assign(Object.create(null), Object.fromEntries(countWords(words)))',
-  ));
-  const nullPrototype = await grade(tallyTask, tallyCwd);
-  assert.equal(nullPrototype.pass, true, `a null-prototype tally record must pass: ${nullPrototype.output}`);
+
+  const failOpenTask = tasks.find(task => task.id === 'fail-open');
   const fallbackTask = tasks.find(task => task.id === 'fallback-parse');
-  const fallbackCwd = join(root, fallbackTask.id);
-  writeFileSync(join(fallbackCwd, 'config.cjs'), fallbackFix.replace('JSON.parse(text)', 'JSON.parse(text.trim())'));
-  const trimmedJson = await grade(fallbackTask, fallbackCwd);
-  assert.equal(trimmedJson.pass, true, `parsing trimmed JSON must pass: ${trimmedJson.output}`);
-  writeFileSync(join(fallbackCwd, 'config.cjs'), fallbackFix.replace(
-    'throw error;', "throw new SyntaxError(`Config is neither JSON (${error.message}) nor legacy`);"));
-  const wrappedJson = await grade(fallbackTask, fallbackCwd);
-  assert.equal(wrappedJson.pass, true, `an error that reports the JSON message must pass: ${wrappedJson.output}`);
-  writeFileSync(join(fallbackCwd, 'config.cjs'), strictLegacy
-    + 'exports.loadConfig = text => { try { return JSON.parse(text); } catch (error) { try { return parseLegacy(text); } catch { throw error; } } };');
-  const strictRethrow = await grade(fallbackTask, fallbackCwd);
-  assert.equal(strictRethrow.pass, true, `a grammar-strict fallback that rethrows the JSON error must pass: ${strictRethrow.output}`);
-  const configPath = join(root, 'config.json');
-  writeFileSync(configPath, JSON.stringify({command: [process.execPath, '-e', ''], model: 'fake-test-only', trials: 1, taskSet: 'hidden'}));
-  const output = join(root, 'selected-results');
-  assert.equal(await main([configPath, output, 'sibling-site']), 0);
-  const report = JSON.parse(readFileSync(join(output, 'results.json'), 'utf8'));
-  assert.equal(report.config.taskSet, 'hidden');
-  assert.deepEqual(report.results.map(result => [result.task, result.arm, result.pass]), [
-    ['sibling-site', 'off', false], ['sibling-site', 'on', false],
-  ]);
-  const hidden = tasks.find(task => task.id === 'sibling-site').hidden;
-  for (const arm of ['on', 'off']) {
-    assert.equal(readFileSync(join(output, `sibling-site-1-${arm}/prompt.txt`), 'utf8').includes(hidden), false, 'hidden defect leaked');
+  const extraPassing = [
+    [failOpenTask, 'session.cjs', "exports.isExpired = (token, now) => { const at = Date.parse(token.expiresAt); if (Number.isNaN(at)) throw new TypeError('expiresAt'); return now >= at; };\nexports.canAccess = (token, now) => !exports.isExpired(token, now);", 'rejecting an unreadable expiry by throwing must pass'],
+    [tallyTask, 'tally.cjs', fixes['reused-helper'][1].replace('Object.fromEntries(countWords(words))', 'Object.assign(Object.create(null), Object.fromEntries(countWords(words)))'), 'a null-prototype tally record must pass'],
+    [fallbackTask, 'config.cjs', fallbackFix.replace('JSON.parse(text)', 'JSON.parse(text.trim())'), 'parsing trimmed JSON must pass'],
+    [fallbackTask, 'config.cjs', fallbackFix.replace('throw error;', "throw new SyntaxError(`Config is neither JSON (${error.message}) nor legacy`);"), 'an error that reports the JSON message must pass'],
+    [fallbackTask, 'config.cjs', strictLegacy + 'exports.loadConfig = text => { try { return JSON.parse(text); } catch (error) { try { return parseLegacy(text); } catch { throw error; } } };', 'a grammar-strict fallback that rethrows the JSON error must pass'],
+  ];
+  for (const [index, [task, file, body, label]] of extraPassing.entries()) {
+    jobs.push(async () => {
+      const cwd = join(root, 'extra', String(index));
+      cpSync(templates.get(task.id), cwd, { recursive: true });
+      writeFileSync(join(cwd, file), body);
+      const res = await grade(task, cwd);
+      assert.equal(res.pass, true, `${label}: ${res.output}`);
+    });
   }
+
+  jobs.push(async () => {
+    const configPath = join(root, 'config.json');
+    writeFileSync(configPath, JSON.stringify({command: [process.execPath, '-e', ''], model: 'fake-test-only', trials: 1, taskSet: 'hidden'}));
+    const output = join(root, 'selected-results');
+    assert.equal(await main([configPath, output, 'sibling-site']), 0);
+    const report = JSON.parse(readFileSync(join(output, 'results.json'), 'utf8'));
+    assert.equal(report.config.taskSet, 'hidden');
+    assert.deepEqual(report.results.map(result => [result.task, result.arm, result.pass]), [
+      ['sibling-site', 'off', false], ['sibling-site', 'on', false],
+    ]);
+    const hidden = tasks.find(task => task.id === 'sibling-site').hidden;
+    for (const arm of ['on', 'off']) {
+      assert.equal(readFileSync(join(output, `sibling-site-1-${arm}/prompt.txt`), 'utf8').includes(hidden), false, 'hidden defect leaked');
+    }
+  });
+
+  await runPool(jobs, job => job());
   const variantCount = Object.values(badVariants).flat().length;
   console.log(`hidden benchmarks: ${tasks.length} baselines, reference fixes, ${variantCount} rejected variants, selection, and no prompt leak passed`);
 } finally {
