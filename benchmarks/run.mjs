@@ -57,8 +57,12 @@ process.stdout.write(${JSON.stringify(complete)});`], cwd, '', 10000);
 
 const activeStops = new Set();
 
+function stopActive(reason) {
+  for (const stop of [...activeStops]) stop(reason);
+}
+
 function interruptActive() {
-  for (const stop of [...activeStops]) stop('interrupted');
+  stopActive('interrupted');
 }
 
 function registerStop(stop) {
@@ -193,8 +197,13 @@ export async function main(args) {
   save();
   let nextIndex = 0;
   let aborted = false;
+  let workerFailure = null;
+  const onStop = reason => {
+    if (reason === 'interrupted') aborted = true;
+  };
   const templatesRoot = mkdtempSync(join(tmpdir(), 'lazy-eval-templates-'));
   const templates = new Map();
+  registerStop(onStop);
   try {
     for (const task of selected) {
       const templateDir = join(templatesRoot, task.id);
@@ -209,33 +218,44 @@ export async function main(args) {
         const { task, trial, arm } = jobs[index];
         const dir = join(output, `${task.id}-${trial}-${arm}`);
         const cwd = join(dir, 'work');
-        mkdirSync(dir, { recursive: true });
-        cpSync(templates.get(task.id), cwd, { recursive: true });
-        const prompt = `Work only in this task workspace. Do not read benchmark files or other task workspaces. Implement the request and run local tests. Do not install dependencies.\n\n${task.prompt}\n\n${arm === 'on' ? getLazyInstructions(mode) : ''}`;
-        writeFileSync(join(dir, 'prompt.txt'), prompt);
-        const before = sourceBytes(cwd);
-        const run = await runAgent(command, cwd, prompt, timeoutMs);
-        let interrupted = run.error === 'interrupted';
-        writeFileSync(join(dir, 'stdout.txt'), run.stdout);
-        writeFileSync(join(dir, 'stderr.txt'), run.stderr);
-        const measured = metrics(run.stdout);
-        const verdict = interrupted ? { pass: false, output: 'Skipped: interrupted.\n', error: 'interrupted' } : await grade(task, cwd);
-        interrupted ||= verdict.error === 'interrupted';
-        writeFileSync(join(dir, 'grade.txt'), verdict.output);
-        const result = { task: task.id, trial, arm, pass: run.status === 0 && !run.error && !measured.agentError && verdict.pass,
-          status: run.status, error: interrupted ? 'interrupted' : run.error, gradeError: verdict.error, ms: run.ms, sourceBytesBefore: before, sourceBytesAfter: interrupted ? null : sourceBytes(cwd), ...measured };
-        orderedResults[index] = result;
-        save();
-        console.log(`${task.id} ${trial} ${arm}: ${result.pass ? 'PASS' : 'FAIL'} (${run.ms}ms)`);
-        if (interrupted) {
+        try {
+          mkdirSync(dir, { recursive: true });
+          cpSync(templates.get(task.id), cwd, { recursive: true });
+          const prompt = `Work only in this task workspace. Do not read benchmark files or other task workspaces. Implement the request and run local tests. Do not install dependencies.\n\n${task.prompt}\n\n${arm === 'on' ? getLazyInstructions(mode) : ''}`;
+          writeFileSync(join(dir, 'prompt.txt'), prompt);
+          const before = sourceBytes(cwd);
+          const run = await runAgent(command, cwd, prompt, timeoutMs);
+          if (workerFailure !== null) return;
+          let interrupted = run.error === 'interrupted' || aborted;
+          writeFileSync(join(dir, 'stdout.txt'), run.stdout);
+          writeFileSync(join(dir, 'stderr.txt'), run.stderr);
+          const measured = metrics(run.stdout);
+          const verdict = interrupted ? { pass: false, output: 'Skipped: interrupted.\n', error: 'interrupted' } : await grade(task, cwd);
+          if (workerFailure !== null) return;
+          interrupted ||= verdict.error === 'interrupted';
+          writeFileSync(join(dir, 'grade.txt'), verdict.output);
+          const result = { task: task.id, trial, arm, pass: run.status === 0 && !run.error && !measured.agentError && verdict.pass,
+            status: run.status, error: interrupted ? 'interrupted' : run.error, gradeError: verdict.error, ms: run.ms, sourceBytesBefore: before, sourceBytesAfter: interrupted ? null : sourceBytes(cwd), ...measured };
+          orderedResults[index] = result;
+          save();
+          console.log(`${task.id} ${trial} ${arm}: ${result.pass ? 'PASS' : 'FAIL'} (${run.ms}ms)`);
+          if (interrupted) {
+            aborted = true;
+            return;
+          }
+        } catch (error) {
+          workerFailure ??= error;
           aborted = true;
+          stopActive('aborted');
           return;
         }
       }
     }));
   } finally {
+    unregisterStop(onStop);
     rmSync(templatesRoot, { recursive: true, force: true });
   }
+  if (workerFailure !== null) throw workerFailure;
   if (aborted) return 130;
   console.log(`Evidence: ${join(output, 'results.json')}. Compare correctness first; cost/time/size only for paired passing runs. No automatic improvement claim.`);
   return 0;
