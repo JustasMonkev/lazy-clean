@@ -340,6 +340,8 @@ The default run is 84 agent calls (14 tasks, 3 trials, rules off and on). Set
 
 Setup and how to read results: [benchmarks/README.md](benchmarks/README.md).
 
+Mistakes real agents kept making, replayed with Claude Code: [evals/README.md](evals/README.md).
+
 ## Develop
 
 ```sh

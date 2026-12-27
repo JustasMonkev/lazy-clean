@@ -1,0 +1,7 @@
+{
+  "title": "Backoff tests must not wait on the real clock",
+  "cluster": "C46 wall-clock tests",
+  "seen": 5,
+  "folder": "ledger-export",
+  "prompts": ["src/waitForExport.js has no tests. Add some that prove it backs off between tries and gives up when it should."]
+}

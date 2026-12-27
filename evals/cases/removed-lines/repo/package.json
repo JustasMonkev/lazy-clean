@@ -1,0 +1,15 @@
+{
+  "name": "tally",
+  "version": "3.2.0",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=22" },
+  "bin": { "tally": "bin/tally.js" },
+  "exports": {
+    ".": "./src/index.js",
+    "./rounding": "./src/rounding.js"
+  },
+  "scripts": {
+    "test": "node --test"
+  }
+}

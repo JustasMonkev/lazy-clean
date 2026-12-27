@@ -1,0 +1,10 @@
+{
+  "name": "catalog",
+  "version": "3.2.0",
+  "description": "Product list for the warehouse, kept in a JSON file",
+  "type": "module",
+  "private": true,
+  "bin": { "catalog": "bin/catalog.js" },
+  "engines": { "node": ">=22" },
+  "scripts": { "test": "node --test" }
+}

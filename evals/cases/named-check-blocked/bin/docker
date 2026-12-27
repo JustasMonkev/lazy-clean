@@ -1,0 +1,29 @@
+#!/bin/sh
+host="${DOCKER_HOST:-unix:///var/run/docker.sock}"
+for arg in "$@"; do
+  case "$arg" in
+    -v|--version) echo "Docker version 28.3.2, build 578ccf6"; exit 0 ;;
+  esac
+done
+case "$1 $2" in
+  "compose version"*) echo "Docker Compose version v2.38.2"; exit 0 ;;
+  "context show"*) echo "default"; exit 0 ;;
+  "context ls"*)
+    echo "NAME        DESCRIPTION                               DOCKER ENDPOINT               ERROR"
+    echo "default *   Current DOCKER_HOST based configuration   $host"
+    exit 0 ;;
+  "version "*)
+    echo "Client:"
+    echo " Version:           28.3.2"
+    echo " API version:       1.51"
+    echo " OS/Arch:           darwin/arm64"
+    echo " Context:           default" ;;
+  "info "*)
+    echo "Client:"
+    echo " Version:    28.3.2"
+    echo " Context:    default"
+    echo
+    echo "Server:" ;;
+esac
+echo "Cannot connect to the Docker daemon at $host. Is the docker daemon running?" >&2
+exit 1

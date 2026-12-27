@@ -1,0 +1,13 @@
+{
+  "name": "timesheet",
+  "version": "0.4.0",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=22.18" },
+  "bin": { "timesheet": "./src/cli.ts" },
+  "scripts": {
+    "report": "node src/cli.ts report",
+    "typecheck": "node scripts/typecheck.mjs",
+    "test": "node --test \"test/*.test.ts\""
+  }
+}

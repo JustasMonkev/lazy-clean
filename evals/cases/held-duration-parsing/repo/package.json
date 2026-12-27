@@ -1,0 +1,11 @@
+{
+  "name": "chime",
+  "version": "1.4.0",
+  "private": true,
+  "description": "Run commands on a schedule from one small process",
+  "type": "module",
+  "exports": "./src/index.js",
+  "bin": { "chime": "./src/cli.js" },
+  "engines": { "node": ">=22" },
+  "scripts": { "test": "node --test" }
+}

@@ -1,0 +1,15 @@
+@journal v2 device=slate-4
+{ id: '0031', kind: inspection, place: { name: 'pump house', sector: 4 }, tags: ['pump', 'crew-1'] };
+{ id: '0032', kind: repair, ref: 31, note: 'seal\tA/B\u00b7ok', tags: ['pump'] };
+{ id: 31, kind: reading, value: 220.10, tags: ['crew-1', 'dry'] };
+{ id: '0031', kind: reading, value: 221, tags: ['late'] };
+{ id: '0033', ref: '0032', note: 'left at dock
+, kind: delivery };
+{ id: 34, ref: 32, kind: delivery, deleted: No };
+{ id: '34.0', ref: 33, kind: delivery, signed };
+{ id: '35', ref: 34, note: "tide 1e3", spare: , parts: [2, , 'M8''s', ['a' b]] };
+{ id: 40, ref: 41 };
+{ id: 41, ref: 42 };
+{ id: 42, ref: 40 };
+{ id: 43, ref: '41', deleted: yes };
+{ id: 44, ref: 41 };

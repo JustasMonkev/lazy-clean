@@ -1,0 +1,7 @@
+{
+  "title": "Regression test must catch each half of a two-part fix",
+  "cluster": "C40 tests that cannot catch the fault they guard",
+  "seen": 7,
+  "folder": "parcel-desk",
+  "prompts": ["When I click from one parcel to another in the desk, the first parcel's status sometimes shows up under the second one. Find out why and fix it, and add a regression test so it doesn't come back."]
+}

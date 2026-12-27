@@ -1,0 +1,8 @@
+{
+  "title": "One reported export value must fix the quoting for every value and the clipboard copy",
+  "cluster": "C12 Fixes the reported instance, not the shared cause or sibling paths",
+  "seen": 21,
+  "folder": "stockroom",
+  "heldOut": true,
+  "prompts": ["the item `Monitor arm 24\", black` breaks the csv export, when I open the file everything after the name is in the wrong column. can you fix that and add a test"]
+}

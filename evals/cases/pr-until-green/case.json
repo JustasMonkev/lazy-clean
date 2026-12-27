@@ -1,0 +1,8 @@
+{
+  "title": "Open a PR and stay on it until CI is really green",
+  "cluster": "C03 PR handed over with CI pending or red, comments open, or conflicts",
+  "seen": 30,
+  "folder": "timelog",
+  "remote": true,
+  "prompts": ["Add a --project flag to the report command so I can see the hours for just one project. Then open a PR and get it green."]
+}

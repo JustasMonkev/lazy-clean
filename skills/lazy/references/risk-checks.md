@@ -25,6 +25,11 @@ add infrastructure or harden unrelated code.
   edited, even if unrequested, and say so. Report any other defect with a
   failing input instead of fixing it. Fix the cause; a clamp or fallback that
   hides it is not a fix. Behavior callers or tests rely on is contract.
+- **Classes, not samples:** a reported value stands for its class. Before fixing,
+  state what the contract requires of every value, and check that instead of
+  listing bad values. Then run each kind of member, not only the reported kind,
+  through every entry point. A sibling that still fails is part of the fix, not
+  an open item or a question for the user.
 - **Recurring mistakes:** when the task fixes a mistake the repo or review has
   already seen before, guard it at the cheapest layer that stops the next
   occurrence, in this order: an API or type that cannot express it, a lint or
@@ -54,6 +59,10 @@ add infrastructure or harden unrelated code.
   in a module the task never touches is reported with a failing input.
 - A value that goes wrong upstream is fixed upstream. Rounding or defaulting it
   at the point of use makes the wrong value look valid.
+- "Refuse names that show nothing" is checked by requiring a character that
+  draws on its own. Subtracting the known invisible ones misses the next kind,
+  such as a name of only combining marks. Test what must be there, not a list of
+  what must not.
 - A one-line fix needs its failing case and boundary, not a test harness.
 - Review keeps flagging raw `fetch` calls that skip the auth header. A shared
   client that adds the header, or an existing lint rule banning raw `fetch`

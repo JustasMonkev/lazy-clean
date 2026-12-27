@@ -1,0 +1,13 @@
+{
+  "name": "fieldlog",
+  "version": "3.4.1",
+  "private": true,
+  "type": "module",
+  "exports": "./src/index.js",
+  "bin": { "fieldlog": "./bin/fieldlog.js" },
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "test": "node --test",
+    "bench": "node bench/load.js"
+  }
+}

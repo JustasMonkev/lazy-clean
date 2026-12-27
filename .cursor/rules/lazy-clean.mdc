@@ -18,8 +18,9 @@ never delete, skip, or weaken a test to get green.
 
 Read affected code and trace callers, callbacks, retries, restore/replay, and
 concurrent paths. Fix the shared cause: a defect that breaks the request, recurs
-at a sibling site, or sits in a function you edit, even if unrequested. Report
-other defects with a failing input instead of fixing them.
+at a sibling site, or sits in a function you edit, even if unrequested. Include
+siblings you find without asking. Report other defects with a failing input
+instead of fixing them.
 Choose the first option fully meeting contract and project conventions:
 project helpers → stdlib/native → installed dependencies → custom code.
 Underspecified new builds: identify core job and smallest complete workflow;

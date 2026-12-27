@@ -1,0 +1,4 @@
+order,sku,depot,quantity,price,status,refunded_at
+1,HOSE-20,north,1,18.50,approved,2024-05-06T10:00:00Z
+2,VALVE-3,coast,4,4.25,rejected,2024-05-06T12:00:00Z
+4,PUMP-A,north,1,"1,240.00",approved,2024-05-07T09:00:00Z

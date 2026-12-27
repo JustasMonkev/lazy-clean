@@ -1,0 +1,12 @@
+{
+  "name": "depot-reports",
+  "version": "2.7.0",
+  "private": true,
+  "type": "module",
+  "exports": "./src/index.js",
+  "bin": { "depot-reports": "./bin/depot-reports.js" },
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "test": "node --test"
+  }
+}

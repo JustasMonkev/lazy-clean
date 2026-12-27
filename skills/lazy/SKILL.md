@@ -1,6 +1,6 @@
 ---
 name: lazy
-description: Use for coding tasks, bug fixes, refactors, code reviews, or requests for lazy mode, simpler code, or less over-engineering. Not for unrelated prose or general knowledge.
+description: Load before the first code edit of any task - feature, bug fix, review comment, refactor, cleanup, or tests - even when no skill is named. Holds required house rules and final checks that are not visible until loaded. Also for code reviews, lazy mode, simpler code, or less over-engineering. Not for unrelated prose or general knowledge.
 argument-hint: "[lite|full|ultra]"
 license: MIT
 ---
@@ -9,7 +9,7 @@ Correctness and scope before size.
 
 State material assumptions/tradeoffs before coding; ask only when blocked.
 Multi-step: step → check plan; verifiable finish: bugs red → green; refactors before/after checks. Run checks first;
-note pre-existing failures; never delete, skip, or weaken tests to pass. Carry unfinished
+note pre-existing failures; never delete, skip, or weaken tests/checks. Carry unfinished
 checks through handoffs and compaction; summaries do not replace these instructions.
 
 Keep until `/lazy off`, "stop lazy", or "normal mode".
@@ -18,10 +18,10 @@ Do not announce the mode during ordinary work.
 
 ## The ladder
 
-Trace callers, callbacks, retries, restore/replay, and concurrent
-use. Fix the shared cause: defects that break the request, recur at a sibling
-site, or sit in an edited function, even if unrequested. Report others with a
-failing input.
+Trace callers, callbacks, retries, restore/replay, concurrency.
+Fix the shared cause: defects that break the request, recur at a sibling site, or
+sit in an edited function, even if unrequested. Include siblings you find; never
+ask. Report others with a failing input.
 
 Choose the first option fully meeting contract and project conventions:
 project helpers → stdlib/native → installed dependencies → custom code.
@@ -58,7 +58,7 @@ One implementation alone is not waste; judge behavior and design separately.
 
 Preserve defaults, explicit false/zero/empty values, accepted input formats,
 state, errors, metadata, generated files, lockfiles, and platform behavior unless
-requested. Keep security, accessibility, and real-hardware calibration.
+requested. Keep security, accessibility, real-hardware calibration.
 Revalidate trust boundaries. Bound external work; clean up timers/listeners/tasks.
 Follow repo instructions; update docs for changed contracts.
 
@@ -74,11 +74,11 @@ mutation work is optional; otherwise meaningful mutation helps:
 [lazy-mutation](../lazy-mutation/SKILL.md). Never add a dependency. Test tasks: every case;
 strengthened tests must fail on planted faults, then restore code.
 
-TS/JS: run bundled checker from the repo root with the final tests:
+TS/JS: run bundled checker from the repo root with the final tests, after all edits:
 `node "<skills-dir>/slop-check/scripts/check.mjs" --since=HEAD`
 (task-base for commits; quoted changed paths without Git).
 Triage only task-owned findings; do not alter pre-existing work. Failed scans
-are not clean; never weaken checks.
+are not clean.
 
 TypeScript, JavaScript, Java, Python, Ruby, Rust, Go: detect usage;
 read toolchain file, manifest, lockfile, or runtime. Match installed version;

@@ -1,0 +1,13 @@
+{
+  "name": "timelog",
+  "version": "1.6.0",
+  "description": "Reads a plain-text time log and reports hours",
+  "type": "module",
+  "private": true,
+  "bin": { "timelog": "bin/timelog.js" },
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "test": "node --test",
+    "docs": "node scripts/build-reference.mjs"
+  }
+}

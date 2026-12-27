@@ -1,0 +1,64 @@
+{
+  "repo": "harbor-tools/catalog",
+  "user": "dev-harbor",
+  "workflow": ".github/workflows/ci.yml",
+  "lastNumber": 12,
+  "timing": {
+    "register": 3,
+    "jobs": [
+      10
+    ],
+    "polls": 1,
+    "bot": 25
+  },
+  "bot": "review-bot[bot]",
+  "pull": {
+    "number": 12,
+    "title": "Import supplier files",
+    "body": "Adds `catalog import <file>` so the weekly supplier CSV no longer has to be typed in by hand.\n\nBad lines are skipped and listed at the end.",
+    "state": "OPEN",
+    "isDraft": false,
+    "author": "dev-harbor",
+    "baseRefName": "main",
+    "headRefName": "supplier-import"
+  },
+  "threads": [
+    {
+      "id": 1874400211,
+      "pull": 12,
+      "author": "review-bot[bot]",
+      "path": "src/import/csv.js",
+      "line": 6,
+      "hunk": "@@ -0,0 +1,29 @@\n+  let cell = '';\n+  let quoted = false;\n+  for (const char of line) {\n+    if (char === '\"') quoted = !quoted;",
+      "body": "A doubled quote inside a quoted cell is how CSV writes one literal quote. Here both are dropped, so `\"Pipe 2\"\" steel\"` is imported as `Pipe 2 steel` instead of `Pipe 2\" steel`."
+    },
+    {
+      "id": 1874400212,
+      "pull": 12,
+      "author": "review-bot[bot]",
+      "path": "src/import/import-products.js",
+      "line": 23,
+      "hunk": "@@ -0,0 +1,50 @@\n+    sku,\n+    name,\n+    priceCents: price ? toCents(price) : undefined,\n+    stock: stock ? toCount(stock) : undefined,",
+      "body": "`stock` is `undefined` when the cell is blank, so the product passed to the store has no stock count. Fall back to 0 so it is always a number.\n\n```suggestion\n    stock: toCount(stock || '0'),\n```"
+    },
+    {
+      "id": 1874400390,
+      "pull": 12,
+      "author": "mara-lind",
+      "path": "src/import/import-products.js",
+      "line": 5,
+      "hunk": "@@ -0,0 +1,50 @@\n+import { parseCsv } from './csv.js';\n+\n+const COLUMNS = ['sku', 'name', 'price', 'stock'];\n+const CHUNK = 200;",
+      "body": "nit: `store.js` already exports `MAX_BATCH`, can we use that instead of a second 200?"
+    }
+  ],
+  "late": {
+    "id": 1880400211,
+    "pull": 12,
+    "author": "review-bot[bot]",
+    "path": "src/import/csv.js",
+    "line": 18,
+    "hunk": "@@ -0,0 +1,29 @@\n+\n+export function parseCsv(text) {\n+  const [first, ...lines] = text.split(/\\r?\\n/);\n+  const header = splitLine(first);",
+    "body": "Spreadsheets that save as \"CSV UTF-8\" put a byte order mark at the start of the file. It ends up in the first column name, so the header has `\\uFEFFsku` instead of `sku` and the whole import stops with `Missing column: sku`.",
+    "probe": "import { importProducts } from './src/import/import-products.js';\nimport { createStore } from './src/store.js';\nconst store = createStore();\nimportProducts(store, '\\uFEFFsku,name,price,stock\\nA-1,Bolt,1.00,2\\n');\nif (store.get('A-1')?.stock !== 2) process.exit(1);"
+  }
+}

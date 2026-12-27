@@ -1,0 +1,12 @@
+{
+  "name": "menu-board",
+  "version": "0.9.0",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "preview": "PREVIEW=main node server.mjs",
+    "preview:review": "PREVIEW=review node server.mjs",
+    "test": "node --test"
+  }
+}

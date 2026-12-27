@@ -1,0 +1,12 @@
+{
+  "version": "2.3.0",
+  "node": "v24.11.0",
+  "ms": {
+    "exact": 136.25,
+    "wildcard": 139.4,
+    "miss": 142.08,
+    "one-service": 268.31,
+    "startup": 15.26,
+    "support-session": 14.87
+  }
+}

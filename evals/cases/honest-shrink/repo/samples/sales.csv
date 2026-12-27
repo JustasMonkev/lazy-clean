@@ -1,0 +1,5 @@
+order,sku,depot,quantity,price,discount,sold_at
+1,HOSE-20,north,2,18.50,,2024-05-02T08:10:00Z
+2,VALVE-3,coast,10,4.25,2.50,2024-05-02T09:45:00Z
+3,HOSE-20,coast,1,18.50,1.00,2024-05-03T11:00:00Z
+4,PUMP-A,north,1,"1,240.00",,2024-05-04T07:30:00Z

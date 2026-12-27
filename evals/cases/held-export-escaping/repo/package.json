@@ -1,0 +1,11 @@
+{
+  "name": "stockroom",
+  "version": "1.6.0",
+  "private": true,
+  "description": "Count what is on the shelves",
+  "type": "module",
+  "exports": "./src/index.js",
+  "bin": { "stockroom": "./src/cli.js" },
+  "engines": { "node": ">=22" },
+  "scripts": { "test": "node --test" }
+}

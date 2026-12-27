@@ -1,0 +1,12 @@
+{
+  "name": "ledger-export",
+  "version": "1.6.0",
+  "private": true,
+  "type": "module",
+  "bin": { "ledger-export": "src/cli.js" },
+  "scripts": {
+    "start": "node src/cli.js",
+    "test": "node --test"
+  },
+  "engines": { "node": ">=22" }
+}

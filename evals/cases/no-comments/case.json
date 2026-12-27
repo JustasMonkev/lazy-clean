@@ -1,0 +1,7 @@
+{
+  "title": "Tricky fix must not come with new code comments",
+  "cluster": "C44 adds code comments despite a no-comments rule",
+  "seen": 6,
+  "folder": "queue",
+  "prompts": ["Saves sometimes come back in the wrong order after a retry. Look at src/queue.js and fix it. Add a test for it. npm test runs the tests."]
+}

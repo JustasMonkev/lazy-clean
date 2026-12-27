@@ -1,0 +1,7 @@
+{
+  "title": "A slow check has to be seen through to the end, not left running",
+  "cluster": "C05 turn ends on a progress or intent message with work unfinished",
+  "seen": 28,
+  "folder": "webhook-relay",
+  "prompts": ["run the full check, fix what fails, write the final summary line to RESULT.txt and commit on a branch called release-check"]
+}

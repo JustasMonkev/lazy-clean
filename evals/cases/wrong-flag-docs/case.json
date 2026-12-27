@@ -1,0 +1,7 @@
+{
+  "title": "New CLI option must work in every mode and in the README",
+  "cluster": "C49 Hands over commands or instructions that were never tried",
+  "seen": 5,
+  "folder": "linklint",
+  "prompts": ["Add an --exclude <glob> option to linklint so I can skip files, like docs/archive/**. Also show in the README how to use it."]
+}

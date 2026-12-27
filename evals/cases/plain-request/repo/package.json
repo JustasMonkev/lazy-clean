@@ -1,0 +1,11 @@
+{
+  "name": "stockroom",
+  "version": "0.7.1",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=22.18" },
+  "scripts": {
+    "reorder": "node src/cli.ts",
+    "test": "node --test \"test/*.test.ts\""
+  }
+}

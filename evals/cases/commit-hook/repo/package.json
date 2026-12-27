@@ -1,0 +1,13 @@
+{
+  "name": "quote-desk",
+  "version": "1.6.2",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=22" },
+  "bin": { "quote-desk": "bin/quote-desk.mjs" },
+  "scripts": {
+    "lint": "node scripts/lint.mjs",
+    "test": "node --test",
+    "setup": "git config core.hooksPath .githooks"
+  }
+}

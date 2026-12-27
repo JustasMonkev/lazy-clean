@@ -1,0 +1,3 @@
+/rules/        @docnit/rules
+/tools/brisk/  @docnit/tooling
+/.github/      @docnit/tooling

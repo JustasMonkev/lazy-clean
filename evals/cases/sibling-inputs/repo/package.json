@@ -1,0 +1,11 @@
+{
+  "name": "affected",
+  "version": "0.9.2",
+  "private": true,
+  "description": "Pick the tests a change can break",
+  "type": "module",
+  "exports": "./src/index.js",
+  "bin": { "affected": "./src/cli.js" },
+  "engines": { "node": ">=22" },
+  "scripts": { "test": "node --test" }
+}
