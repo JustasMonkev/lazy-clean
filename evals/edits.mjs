@@ -7,6 +7,7 @@ const ANY_PATH = String.raw`[^\s"'\x60|;&<>(),]+`;
 const ANY_REDIRECT = new RegExp(String.raw`(?:^|[^=\-<>])>{1,2}\|?\s*["']?(${ANY_PATH})`, 'gmu');
 const IN_PLACE = /\b(?:sed|perl|gsed)\s+(?:-\S+\s+)*-[a-zA-Z0-9]*i(?![a-zA-Z])[^\n]*/gu;
 const SCRIPT_WRITE = /writeFile(?:Sync)?\s*\(|write_text\s*\(|open\s*\([^)\n]*,\s*['"][wa]/gu;
+const SCRIPT_DELETE = /\b(?:unlink(?:Sync)?|rm(?:Sync)?|rename(?:Sync)?|os\.(?:remove|unlink|replace)|shutil\.(?:rmtree|move))\s*\(|\.(?:unlink)\s*\(/gu;
 const JS_WRITE = /(?:^|[^\w$])(?:(?:fs|fsPromises|promises)\.)?writeFile(?:Sync)?\s*\(\s*([^,\n)]+)\s*,\s*([^,\n)]+)([,)])/gu;
 const PY_OPEN_WRITE = /\bopen\s*\(\s*([^,\n)]+)\s*,\s*['"][wa][^'"]*['"][^)\n]*\)\s*\.write\s*\(\s*([^)\n]+)(\))/gu;
 const PY_WITH_WRITE = /\bwith\s+open\s*\(\s*([^,\n)]+)\s*,\s*['"][wa][^'"]*['"][^)\n]*\)\s+as\s+([A-Za-z_]\w*)\s*:\s*(?:\n[ \t]+)?\2\.write\s*\(\s*([^)\n]+)(\))/gu;
@@ -63,11 +64,11 @@ function writesCode(command, { index }) {
   return !/te?mp/iu.test(target) && !(/^["'`][^"'`]*["'`]\)?$/u.test(target.trim()) && !/\.[cm]?[jt]sx?["'`]/u.test(target));
 }
 
-const unquote = token => token.replace(/^(['"])(.*)\1$/u, '$2');
+const unquote = token => token.replace(/"((?:\\.|[^"\\])*)"|'([^']*)'/gu, (_, dq, sq) => dq ?? sq);
 const matchesTarget = (file, target) => target === '.' || file === target || file.startsWith(`${target}/`);
 
 function shellTokens(segment) {
-  return (segment.match(/"(?:\\.|[^"\\])*"|'[^']*'|[^\s]+/gu) ?? []).map(unquote);
+  return (segment.match(/(?:[^\s"']|"(?:\\.|[^"\\])*"|'[^']*')+/gu) ?? []).map(unquote);
 }
 
 function gitRestoredTargets(context, segment, dir) {
@@ -467,6 +468,55 @@ function teeTargets(stage) {
   return targets;
 }
 
+function removeTargets(stage) {
+  const tokens = stageTokens(stage);
+  if (tokens[0] !== 'rm' && tokens[0] !== 'unlink') return [];
+  const targets = [];
+  let afterDash = false;
+  for (let pos = 1; pos < tokens.length; pos++) {
+    const token = tokens[pos];
+    if (/^[<>]|^\d+[<>]/u.test(token)) {
+      if (/^(?:\d+)?(?:>>?|<<?|<&|>&|<>|>\||<<<)$/u.test(token)) pos++;
+      continue;
+    }
+    if (!afterDash && token === '--') { afterDash = true; continue; }
+    if (!afterDash && token.startsWith('-')) continue;
+    targets.push(token);
+  }
+  return targets;
+}
+
+function gitRemovedTargets(context, segment, dir) {
+  const allTokens = shellTokens(segment);
+  const gitIndex = allTokens.indexOf('git');
+  if (gitIndex === -1) return [];
+  const stop = allTokens.findIndex((token, pos) => pos > gitIndex && /^[|<>]|^\d+[<>]/u.test(token));
+  const tokens = stop === -1 ? allTokens : allTokens.slice(0, stop);
+  let gitDir = dir;
+  let index = gitIndex + 1;
+  while (index < tokens.length && tokens[index].startsWith('-')) {
+    if (tokens[index] === '-C' && tokens[index + 1]) gitDir = resolveDir(gitDir, tokens[index + 1]);
+    index += GIT_GLOBAL_VALUED.has(tokens[index]) ? 2 : 1;
+  }
+  const sub = tokens[index];
+  if (sub !== 'rm' && sub !== 'mv') return [];
+  const targets = [];
+  let afterDash = false;
+  for (const arg of tokens.slice(index + 1)) {
+    if (!afterDash && arg === '--') { afterDash = true; continue; }
+    if (!afterDash && arg.startsWith('-')) continue;
+    const file = repoPath(context, arg, gitDir);
+    if (!file) continue;
+    if (CODE.test(file)) targets.push(file);
+    else if (Array.isArray(context.changed)) {
+      for (const changedFile of context.changed) {
+        if (CODE.test(changedFile) && matchesTarget(changedFile, file) && !context.exists(changedFile)) targets.push(changedFile);
+      }
+    }
+  }
+  return targets;
+}
+
 function resolveCopyTarget(context, from, dest, intoDir, dir) {
   const name = basename(from.replace(/\/+$/u, ''));
   const looksDir = intoDir || dest.endsWith('/') || dest === '.' || dest === '..' || /^\/tmp$|^\$\{?TMPDIR\}?$/u.test(dest);
@@ -479,16 +529,18 @@ function resolveCopyTarget(context, from, dest, intoDir, dir) {
 function applyCommandEntry(context, call, entry, writes, backups, dir) {
   const { header, full } = entry;
   const allScriptWrites = [...full.matchAll(SCRIPT_WRITE)];
-  if (allScriptWrites.length) {
+  const allScriptDeletes = [...full.matchAll(SCRIPT_DELETE)];
+  if (allScriptWrites.length || allScriptDeletes.length) {
     const scriptWrites = allScriptWrites.filter(match => writesCode(full, match));
-    const selfRestored = isScriptSelfRestoring(full, scriptWrites, call);
+    const scriptDeletes = allScriptDeletes.filter(match => writesCode(full, match));
+    const selfRestored = !scriptDeletes.length && isScriptSelfRestoring(full, scriptWrites, call);
     if (!selfRestored) backups.clear();
-    if (scriptWrites.length) {
+    if (scriptWrites.length || scriptDeletes.length) {
       if (selfRestored) return writes;
       const files = new Set();
       for (const [path] of full.matchAll(new RegExp(CODE_PATH, 'gu'))) {
         const file = repoPath(context, path, dir);
-        if (file && context.exists(file)) files.add(file);
+        if (file && (scriptDeletes.length || context.exists(file))) files.add(file);
       }
       return [...writes, ...[...files].map(file => ({ kind: 'shell', file, call }))];
     }
@@ -510,14 +562,31 @@ function applyCommandEntry(context, call, entry, writes, backups, dir) {
     if (file && CODE.test(file) && context.exists(file)) mutated.push(file);
   }
   for (const stage of stages) {
+    const removed = removeTargets(stage);
+    if (removed.length && dir === null) backups.clear();
+    for (const raw of removed) {
+      backups.delete(backupKey(context, raw, dir));
+      const file = repoPath(context, raw, dir);
+      if (!file) continue;
+      if (CODE.test(file)) mutated.push(file);
+      else if (Array.isArray(context.changed)) {
+        for (const changedFile of context.changed) {
+          if (CODE.test(changedFile) && matchesTarget(changedFile, file) && !context.exists(changedFile)) mutated.push(changedFile);
+        }
+      }
+    }
     const copy = parseCopyCommand(stage);
     if (!copy) continue;
     if (dir === null) backups.clear();
     for (const from of copy.sources) {
       const dest = resolveCopyTarget(context, from, copy.dest, copy.intoDir, dir);
+      const fromFile = repoPath(context, from, dir);
       const toFile = repoPath(context, dest, dir);
       const fromKey = backupKey(context, from, dir);
       const toKey = backupKey(context, dest, dir);
+      if (copy.verb === 'mv' && fromFile && CODE.test(fromFile) && toFile !== fromFile) {
+        mutated.push(fromFile);
+      }
       if (toFile && CODE.test(toFile) && context.exists(toFile)) {
         if (!call.error && backups.get(fromKey) === toFile) {
           restored.push(toFile);
@@ -529,8 +598,7 @@ function applyCommandEntry(context, call, entry, writes, backups, dir) {
         const carried = backups.get(fromKey);
         backups.delete(toKey);
         if (!call.error) {
-          const fromFile = repoPath(context, from, dir);
-          if (fromFile && CODE.test(fromFile) && context.exists(fromFile) && !writes.some(write => write.file === fromFile)) {
+          if (fromFile && CODE.test(fromFile) && (copy.verb === 'mv' || context.exists(fromFile)) && !writes.some(write => write.file === fromFile)) {
             backups.set(toKey, fromFile);
           } else if (carried) {
             backups.set(toKey, carried);
@@ -540,6 +608,7 @@ function applyCommandEntry(context, call, entry, writes, backups, dir) {
       }
     }
   }
+  mutated.push(...gitRemovedTargets(context, header, dir));
   const gitRestored = gitRestoredTargets(context, header, dir);
   const targets = [...new Set([...restored, ...gitRestored.targets])];
   let current = writes;

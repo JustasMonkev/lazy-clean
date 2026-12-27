@@ -230,6 +230,16 @@ EOF`)])), ['src/client.js']);
       fs.writeFileSync('src/client.js', orig);
     }
   "`, 'failed', true)])), ['src/client.js']);
+
+  const withoutUnused = tools => ({ cwd: '/repo', tools, exists: file => file !== 'src/unused.js', read: () => 'b' });
+  assert.deepEqual(editsAfterChecker(withoutUnused([direct, bash("node -e \"require('node:fs').unlinkSync('src/unused.js')\"")])), ['src/unused.js']);
+  assert.deepEqual(editsAfterChecker(withoutUnused([direct, bash('rm src/unused.js')])), ['src/unused.js']);
+  assert.deepEqual(editsAfterChecker(withoutUnused([direct, bash('cd src && rm unused.js')])), ['src/unused.js']);
+  assert.deepEqual(editsAfterChecker(withoutUnused([direct, bash('git rm src/unused.js')])), ['src/unused.js']);
+  assert.deepEqual(editsAfterChecker(withoutUnused([direct, bash('mv src/unused.js /tmp/unused.js')])), ['src/unused.js']);
+  assert.deepEqual(editsAfterChecker(withoutUnused([direct, bash('rm "$TMPDIR"/probe.mjs')])), []);
+  assert.deepEqual(editsAfterChecker(ctx([direct, bash('rm src/unused.js'), bash('git restore src/unused.js')])), []);
+  assert.deepEqual(editsAfterChecker(ctx([direct, bash('mv src/a.ts /tmp/a.ts; mv /tmp/a.ts src/a.ts')])), []);
 });
 
 test('gradingContext terminates subprocess trees on timeout', { timeout: 20000 }, async t => {
