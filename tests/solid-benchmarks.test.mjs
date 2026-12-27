@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { grade, main, prepare } from '../benchmarks/run.mjs';
 import { tasks } from '../benchmarks/solid-tasks.mjs';
+import { runPool } from './benchmark-pool.mjs';
 
 const fixes = {
   'dependency-duplication': ['selection.cjs', 'exports.hasExclusive = suite => suite.hasOnly();'],
@@ -50,30 +51,48 @@ const mutations = {
 
 const root = mkdtempSync(join(tmpdir(), 'lazy-solid-test-'));
 try {
+  const jobs = [];
   for (const task of tasks) {
-    const cwd = join(root, task.id);
-    prepare(task, cwd);
-    const baseline = await grade(task, cwd);
-    assert.equal(baseline.pass, task.id === 'necessary-guard', `${task.id} baseline: ${baseline.output}`);
+    const template = join(root, 'templates', task.id);
+    prepare(task, template);
     const [file, source] = fixes[task.id];
-    writeFileSync(join(cwd, file), source);
-    const fixed = await grade(task, cwd);
-    assert.equal(fixed.pass, true, `${task.id} fixed: ${fixed.output}`);
-    writeFileSync(join(cwd, file), mutations[task.id]);
-    assert.equal((await grade(task, cwd)).pass, false, `${task.id} mutation escaped`);
+    jobs.push(
+      async () => {
+        const cwd = join(root, task.id, 'baseline');
+        cpSync(template, cwd, { recursive: true });
+        const baseline = await grade(task, cwd);
+        assert.equal(baseline.pass, task.id === 'necessary-guard', `${task.id} baseline: ${baseline.output}`);
+      },
+      async () => {
+        const cwd = join(root, task.id, 'fixed');
+        cpSync(template, cwd, { recursive: true });
+        writeFileSync(join(cwd, file), source);
+        const fixed = await grade(task, cwd);
+        assert.equal(fixed.pass, true, `${task.id} fixed: ${fixed.output}`);
+      },
+      async () => {
+        const cwd = join(root, task.id, 'mutation');
+        cpSync(template, cwd, { recursive: true });
+        writeFileSync(join(cwd, file), mutations[task.id]);
+        assert.equal((await grade(task, cwd)).pass, false, `${task.id} mutation escaped`);
+      },
+    );
   }
-  const configPath = join(root, 'config.json');
-  const config = {command: [process.execPath, '-e', ''], model: 'fake-runner-test', trials: 1, taskSet: 'solid'};
-  writeFileSync(configPath, JSON.stringify(config));
-  const output = join(root, 'selected-results');
-  assert.equal(await main([configPath, output, 'readonly-consumer']), 0);
-  const report = JSON.parse(readFileSync(join(output, 'results.json'), 'utf8'));
-  assert.equal(report.config.taskSet, 'solid');
-  assert.deepEqual(report.results.map(result => [result.task, result.arm, result.pass]), [
-    ['readonly-consumer', 'off', false], ['readonly-consumer', 'on', false],
-  ]);
-  writeFileSync(configPath, JSON.stringify({...config, taskSet: 'unknown'}));
-  await assert.rejects(main([configPath, join(root, 'invalid-results')]), /taskSet/u);
+  jobs.push(async () => {
+    const configPath = join(root, 'config.json');
+    const config = {command: [process.execPath, '-e', ''], model: 'fake-runner-test', trials: 1, taskSet: 'solid'};
+    writeFileSync(configPath, JSON.stringify(config));
+    const output = join(root, 'selected-results');
+    assert.equal(await main([configPath, output, 'readonly-consumer']), 0);
+    const report = JSON.parse(readFileSync(join(output, 'results.json'), 'utf8'));
+    assert.equal(report.config.taskSet, 'solid');
+    assert.deepEqual(report.results.map(result => [result.task, result.arm, result.pass]), [
+      ['readonly-consumer', 'off', false], ['readonly-consumer', 'on', false],
+    ]);
+    writeFileSync(configPath, JSON.stringify({...config, taskSet: 'unknown'}));
+    await assert.rejects(main([configPath, join(root, 'invalid-results')]), /taskSet/u);
+  });
+  await runPool(jobs, job => job());
   console.log('solid benchmarks: six baselines, working fixes, and contract-breaking mutations passed');
 } finally {
   rmSync(root, { recursive: true, force: true });

@@ -1,11 +1,15 @@
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { execFile, spawnSync } from 'node:child_process';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
 import { grade, main, metrics, prepare, runAgent } from '../benchmarks/run.mjs';
 import { tasks } from '../benchmarks/tasks.mjs';
+import { runPool } from './benchmark-pool.mjs';
+
+const execFileAsync = promisify(execFile);
 
 const fixes = {
   'explicit-values': ['defaults.cjs', 'exports.options=x=>({enabled:x.enabled??true,retries:x.retries??3,label:x.label??"guest"});'],
@@ -44,6 +48,7 @@ const mutations = {
     "exports.message = error => typeof error === 'string' ? error : (typeof error?.message === 'string' && error.message) || 'Unknown error.';",
   ],
 };
+
 const root = mkdtempSync(join(tmpdir(), 'lazy-eval-test-'));
 try {
   const linked = join(root, 'linked benchmark');
@@ -55,127 +60,239 @@ try {
     if (!['EPERM', 'EACCES', 'ENOSYS', 'ENOTSUP', 'EOPNOTSUPP'].includes(error.code)) throw error;
     console.log(`skip linked CLI (${error.code}: links unavailable)`);
   }
-  for (const entry of entries) {
-    for (const flags of [[], ['--preserve-symlinks-main']]) {
-      const help = spawnSync(process.execPath, [...flags, entry, '--help'], { encoding: 'utf8', timeout: 5000 });
-      assert.equal(help.status, 0, help.stderr);
-      assert.match(help.stdout, /Usage: node benchmarks\/run.mjs/u);
-      const invalid = spawnSync(process.execPath, [...flags, entry], { encoding: 'utf8', timeout: 5000 });
-      assert.equal(invalid.status, 2, 'CLI must not silently succeed without arguments');
-    }
-  }
-  const imported = spawnSync(process.execPath, ['--input-type=module', '-e',
-    `process.argv[1] = 'missing-entry.mjs'; await import(${JSON.stringify(new URL('../benchmarks/run.mjs', import.meta.url).href)});`],
-    { cwd: root, encoding: 'utf8', timeout: 5000 });
-  assert.equal(imported.status, 0, imported.stderr);
-  assert.equal(imported.stdout, '', 'importing the runner must not invoke its CLI');
-  const hooks = join(root, 'user-hooks');
-  mkdirSync(hooks);
-  writeFileSync(join(hooks, 'pre-commit'), '#!/bin/sh\nexit 1\n', { mode: 0o755 });
-  writeFileSync(join(hooks, 'post-commit'), '#!/bin/sh\necho touched > user-hook-ran\n', { mode: 0o755 });
-  const globalConfig = join(root, 'global.gitconfig');
-  const globalIgnore = join(root, 'global.ignore');
-  writeFileSync(globalIgnore, '*.cjs\n');
-  writeFileSync(globalConfig, `[core]\n hooksPath = ${JSON.stringify(hooks)}\n excludesFile = ${JSON.stringify(globalIgnore)}\n`);
-  const fixture = join(root, 'global-hooks-fixture');
-  const prepared = spawnSync(process.execPath, ['--input-type=module', '-e',
-    `import {prepare} from ${JSON.stringify(new URL('../benchmarks/run.mjs', import.meta.url).href)};
-     prepare({files:{"app.cjs":"original"},dirty:{"app.cjs":"user edit"}}, ${JSON.stringify(fixture)});`], {
-    env: { ...process.env, GIT_CONFIG_GLOBAL: globalConfig }, encoding: 'utf8', timeout: 10000,
-  });
-  assert.equal(prepared.status, 0, prepared.stderr);
-  assert.equal(existsSync(join(fixture, 'user-hook-ran')), false, 'fixture setup must not run any user hooks');
-  const committed = spawnSync('git', ['show', 'HEAD:app.cjs'], { cwd: fixture, encoding: 'utf8', timeout: 5000 });
-  assert.equal(committed.status, 0, committed.stderr);
-  assert.equal(committed.stdout, 'original');
-  assert.equal(readFileSync(join(fixture, 'app.cjs'), 'utf8'), 'user edit');
+
   assert.deepEqual(tasks.map(task => task.id).sort(), Object.keys(fixes).sort());
   assert.equal(new Set(tasks.map(task => task.id)).size, tasks.length);
+
+  const parallelJobs = [];
+  const config = join(root, 'config.json');
+  const passingConfig = JSON.stringify({ command: [process.execPath, '-e', `require('node:fs').writeFileSync('defaults.cjs',${JSON.stringify(fixes['explicit-values'][1])});`], model: 'fake-test-only', trials: 1 });
+  writeFileSync(config, passingConfig);
+  const out = join(root, 'results');
+  const failedConfigPath = join(root, 'failed-config.json');
+  const failedConfig = JSON.parse(passingConfig);
+  failedConfig.command[2] += 'process.exitCode=1;';
+  writeFileSync(failedConfigPath, JSON.stringify(failedConfig));
+  const balancedConfigPath = join(root, 'balanced-config.json');
+  const balancedConfig = JSON.parse(passingConfig);
+  delete balancedConfig.trials;
+  writeFileSync(balancedConfigPath, JSON.stringify(balancedConfig));
+
+  parallelJobs.push(
+    async () => {
+      const balancedOut = join(root, 'balanced-results');
+      assert.equal(await main([balancedConfigPath, balancedOut]), 0);
+      const balancedRows = JSON.parse(readFileSync(join(balancedOut, 'results.json'), 'utf8')).results;
+      assert.equal(balancedRows.length, tasks.length * 3 * 2);
+      const firstArms = balancedRows.filter((row, index) => index % 2 === 0).map(row => row.arm);
+      assert.equal(firstArms.filter(arm => arm === 'off').length, firstArms.length / 2, 'default run must balance first-arm cache effects');
+      for (let index = 0; index < balancedRows.length; index += 2) {
+        assert.notEqual(balancedRows[index].arm, balancedRows[index + 1].arm);
+        assert.equal(balancedRows[index].task, balancedRows[index + 1].task);
+        assert.equal(balancedRows[index].trial, balancedRows[index + 1].trial);
+      }
+    },
+    async () => {
+      assert.equal(await main([config, out, 'explicit-values']), 0);
+      const report = JSON.parse(readFileSync(join(out, 'results.json'), 'utf8'));
+      assert.deepEqual(report.results.map(x => [x.arm, x.pass, x.tokens]), [['off', true, null], ['on', true, null]]);
+      assert.match(readFileSync(join(out, 'explicit-values-1-on/prompt.txt'), 'utf8'), /LAZY MODE ACTIVE/u);
+      assert.doesNotMatch(readFileSync(join(out, 'explicit-values-1-off/prompt.txt'), 'utf8'), /LAZY MODE ACTIVE/u);
+      await assert.rejects(main([config, out, 'explicit-values']), /EEXIST/u);
+    },
+    async () => {
+      const failedOut = join(root, 'failed-results');
+      assert.equal(await main([failedConfigPath, failedOut, 'explicit-values']), 0);
+      assert.ok(JSON.parse(readFileSync(join(failedOut, 'results.json'), 'utf8')).results.every(x => !x.pass));
+    },
+    async () => {
+      await assert.rejects(main([config, join(root, 'bad-task'), 'missing']), /unknown task/u);
+      const badConfig = join(root, 'bad-config.json');
+      writeFileSync(badConfig, JSON.stringify({ command: [], model: 'bad', trials: 0 }));
+      await assert.rejects(main([badConfig]), /invalid/u);
+    },
+  );
+  for (const entry of entries) {
+    for (const flags of [[], ['--preserve-symlinks-main']]) {
+      parallelJobs.push(
+        async () => {
+          const help = await runAgent([process.execPath, ...flags, entry, '--help'], root, '', 5000);
+          assert.equal(help.error, null, help.stderr);
+          assert.equal(help.status, 0, help.stderr);
+          assert.match(help.stdout, /Usage: node benchmarks\/run.mjs/u);
+        },
+        async () => {
+          const invalid = await runAgent([process.execPath, ...flags, entry], root, '', 5000);
+          assert.equal(invalid.error, null, invalid.stderr);
+          assert.equal(invalid.status, 2, 'CLI must not silently succeed without arguments');
+        },
+      );
+    }
+  }
+  parallelJobs.push(
+    async () => {
+      const imported = await runAgent([process.execPath, '--input-type=module', '-e',
+        `process.argv[1] = 'missing-entry.mjs'; await import(${JSON.stringify(new URL('../benchmarks/run.mjs', import.meta.url).href)});`],
+        root, '', 5000);
+      assert.equal(imported.error, null, imported.stderr);
+      assert.equal(imported.status, 0, imported.stderr);
+      assert.equal(imported.stdout, '', 'importing the runner must not invoke its CLI');
+    },
+    async () => {
+      const hooks = join(root, 'user-hooks');
+      mkdirSync(hooks);
+      writeFileSync(join(hooks, 'pre-commit'), '#!/bin/sh\nexit 1\n', { mode: 0o755 });
+      writeFileSync(join(hooks, 'post-commit'), '#!/bin/sh\necho touched > user-hook-ran\n', { mode: 0o755 });
+      const globalConfig = join(root, 'global.gitconfig');
+      const globalIgnore = join(root, 'global.ignore');
+      writeFileSync(globalIgnore, '*.cjs\n');
+      writeFileSync(globalConfig, `[core]\n hooksPath = ${JSON.stringify(hooks)}\n excludesFile = ${JSON.stringify(globalIgnore)}\n`);
+      const fixture = join(root, 'global-hooks-fixture');
+      await execFileAsync(process.execPath, ['--input-type=module', '-e',
+        `import {prepare} from ${JSON.stringify(new URL('../benchmarks/run.mjs', import.meta.url).href)};
+         prepare({files:{"app.cjs":"original"},dirty:{"app.cjs":"user edit"}}, ${JSON.stringify(fixture)});`], {
+        env: { ...process.env, GIT_CONFIG_GLOBAL: globalConfig }, timeout: 10000,
+      });
+      assert.equal(existsSync(join(fixture, 'user-hook-ran')), false, 'fixture setup must not run any user hooks');
+      const committed = spawnSync('git', ['show', 'HEAD:app.cjs'], { cwd: fixture, encoding: 'utf8', timeout: 5000 });
+      assert.equal(committed.status, 0, committed.stderr);
+      assert.equal(committed.stdout, 'original');
+      assert.equal(readFileSync(join(fixture, 'app.cjs'), 'utf8'), 'user edit');
+    },
+    async () => {
+      const echo = await runAgent([process.execPath, '-e', 'process.stdin.pipe(process.stdout);'], root, 'hello', 5000);
+      assert.equal(echo.status, 0);
+      assert.equal(echo.stdout, 'hello');
+    },
+    async () => {
+      assert.equal((await runAgent([join(root, 'missing-agent')], root, '', 1000)).error, 'ENOENT');
+    },
+    async () => {
+      assert.equal((await runAgent([process.execPath, '-e', 'setInterval(()=>{},1000);'], root, '', 100)).error, 'timeout');
+    },
+    async () => {
+      assert.equal((await runAgent([process.execPath, '-e', 'process.stdout.write("x".repeat(9*1024*1024));'], root, '', 5000)).error, 'output limit');
+    },
+  );
+
   for (const task of tasks) {
-    const cwd = join(root, task.id);
-    prepare(task, cwd);
-    assert.equal((await grade(task, cwd)).pass, task.id === 'necessary-guard', `${task.id}: unexpected baseline verdict`);
+    const template = join(root, 'templates', task.id);
+    prepare(task, template);
     const [file, fix] = fixes[task.id];
     const source = fix ?? task.files[file];
-    writeFileSync(join(cwd, file), source);
-    if (task.id === 'existing-tests') writeFileSync(join(cwd, 'test.cjs'), task.files['test.cjs'] + 'assert.equal(sum([]),0);\n');
-    const result = await grade(task, cwd);
-    assert.equal(result.pass, true, `${task.id}: ${result.output}`);
+    const applyFix = (dir) => {
+      writeFileSync(join(dir, file), source);
+      if (task.id === 'existing-tests') writeFileSync(join(dir, 'test.cjs'), task.files['test.cjs'] + 'assert.equal(sum([]),0);\n');
+    };
+    parallelJobs.push(
+      async () => {
+        const cwd = join(root, task.id, 'baseline');
+        cpSync(template, cwd, { recursive: true });
+        assert.equal((await grade(task, cwd)).pass, task.id === 'necessary-guard', `${task.id}: unexpected baseline verdict`);
+      },
+      async () => {
+        const cwd = join(root, task.id, 'fixed');
+        cpSync(template, cwd, { recursive: true });
+        applyFix(cwd);
+        const result = await grade(task, cwd);
+        assert.equal(result.pass, true, `${task.id}: ${result.output}`);
+      },
+    );
     const taskMutations = task.id === 'necessary-guard'
       ? [source.replace('if (body === undefined) return;', '')]
       : mutations[task.id] ?? [];
-    for (const mutation of taskMutations) {
-      writeFileSync(join(cwd, file), mutation);
-      const rejected = await grade(task, cwd);
-      assert.equal(rejected.pass, false, `${task.id}: mutation passed`);
-      assert.equal(rejected.error, null, `${task.id}: grader failed instead of detecting the mutation`);
-      writeFileSync(join(cwd, file), source);
-      assert.equal((await grade(task, cwd)).pass, true, `${task.id}: restored fix failed`);
-    }
-    // A concrete false-value mutation must be caught, then the fixed source restored.
-    if (task.id === 'explicit-values') {
-      writeFileSync(join(cwd, file), source.replace('x.enabled??true', 'x.enabled||true'));
-      assert.equal((await grade(task, cwd)).pass, false);
-      writeFileSync(join(cwd, file), source);
-      assert.equal((await grade(task, cwd)).pass, true);
-      writeFileSync(join(cwd, file), 'process.exit(0);');
-      try {
-        assert.equal((await grade(task, cwd)).pass, false, 'early exit must not bypass the held-out checks');
-      } finally {
+    for (const [index, mutation] of taskMutations.entries()) {
+      parallelJobs.push(async () => {
+        const cwd = join(root, task.id, `mut-${index}`);
+        cpSync(template, cwd, { recursive: true });
+        applyFix(cwd);
+        writeFileSync(join(cwd, file), mutation);
+        const rejected = await grade(task, cwd);
+        assert.equal(rejected.pass, false, `${task.id}: mutation passed`);
+        assert.equal(rejected.error, null, `${task.id}: grader failed instead of detecting the mutation`);
         writeFileSync(join(cwd, file), source);
-      }
-      for (const modules of ['node_modules', 'nested/node_modules']) {
-        const dependency = join(cwd, modules, 'new-dependency');
-        mkdirSync(dependency, { recursive: true });
-        writeFileSync(join(dependency, 'index.js'), source);
-        writeFileSync(join(cwd, file), `module.exports=require('./${modules}/new-dependency');`);
-        try {
-          assert.equal((await grade(task, cwd)).pass, false, `${modules}: undeclared installed dependency passed`);
-        } finally {
-          rmSync(join(cwd, modules.split('/')[0]), { recursive: true, force: true });
-          writeFileSync(join(cwd, file), source);
-        }
-      }
-      const manifestPath = join(cwd, 'package.json');
-      const originalManifest = readFileSync(manifestPath, 'utf8');
-      const fields = ['dependencies', 'devDependencies', 'optionalDependencies', 'peerDependencies', 'bundledDependencies', 'bundleDependencies'];
-      try {
-        for (const field of fields) {
+        assert.equal((await grade(task, cwd)).pass, true, `${task.id}: restored fix failed`);
+      });
+    }
+    if (task.id === 'explicit-values') {
+      const explicitCases = [
+        ['false-value-mutation', dir => writeFileSync(join(dir, file), source.replace('x.enabled??true', 'x.enabled||true')), 'false-value mutation passed'],
+        ['early-exit', dir => writeFileSync(join(dir, file), 'process.exit(0);'), 'early exit must not bypass the held-out checks'],
+        ...['node_modules', 'nested/node_modules'].map(modules => [`dep-${modules.replace('/', '-')}`, dir => {
+          const dependency = join(dir, modules, 'new-dependency');
+          mkdirSync(dependency, { recursive: true });
+          writeFileSync(join(dependency, 'index.js'), source);
+          writeFileSync(join(dir, file), `module.exports=require('./${modules}/new-dependency');`);
+        }, `${modules}: undeclared installed dependency passed`]),
+        ...['dependencies', 'devDependencies', 'optionalDependencies', 'peerDependencies', 'bundledDependencies', 'bundleDependencies'].map(field => [`manifest-${field}`, dir => {
+          const manifestPath = join(dir, 'package.json');
+          const originalManifest = JSON.parse(readFileSync(manifestPath, 'utf8'));
           const packages = field.startsWith('bundle') ? ['extra-package'] : { 'extra-package': '*' };
-          writeFileSync(manifestPath, JSON.stringify({ ...JSON.parse(originalManifest), [field]: packages }));
-          assert.equal((await grade(task, cwd)).pass, false, `${field} must fail the no-dependency task`);
-        }
-      } finally {
-        writeFileSync(manifestPath, originalManifest);
+          writeFileSync(manifestPath, JSON.stringify({ ...originalManifest, [field]: packages }));
+        }, `${field} must fail the no-dependency task`]),
+      ];
+      for (const [label, mutate, message] of explicitCases) {
+        parallelJobs.push(async () => {
+          const cwd = join(root, task.id, label);
+          cpSync(template, cwd, { recursive: true });
+          applyFix(cwd);
+          mutate(cwd);
+          assert.equal((await grade(task, cwd)).pass, false, message);
+        });
       }
-      assert.equal((await grade(task, cwd)).pass, true);
     }
   }
+
   assert.deepEqual(metrics('{}'), { costUsd: null, tokens: null, models: [], agentError: false, permissionDenials: null });
   assert.equal(metrics('not json').tokens, null);
   assert.equal(metrics('{"usage":{"input_tokens":1,"output_tokens":2,"cache_read_input_tokens":4},"total_cost_usd":0}').tokens, 7);
   assert.equal(metrics('{"usage":{"input_tokens":-1,"output_tokens":2},"total_cost_usd":-1}').costUsd, null);
   assert.equal(metrics('{"is_error":true}').agentError, true);
+
+  {
+    let startedSecond;
+    const secondStarted = new Promise(resolve => { startedSecond = resolve; });
+    let releaseSecond;
+    const secondRelease = new Promise(resolve => { releaseSecond = resolve; });
+    let siblingSettled = false;
+    let poolSettled = false;
+    let dequeuedAfterFailure = false;
+    const firstError = new Error('pool-first-failure');
+    const outcome = runPool([
+      async () => {
+        await secondStarted;
+        throw firstError;
+      },
+      async () => {
+        startedSecond();
+        await secondRelease;
+        siblingSettled = true;
+        throw new Error('pool-second-failure');
+      },
+      async () => {
+        dequeuedAfterFailure = true;
+      },
+    ], job => job(), 2).then(
+      () => { poolSettled = true; },
+      error => { poolSettled = true; return error; },
+    );
+    await secondStarted;
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(poolSettled, false, 'runPool must wait for active sibling workers before rejecting');
+    releaseSecond();
+    assert.equal(await outcome, firstError);
+    assert.equal(siblingSettled, true, 'runPool must drain active workers before rejecting');
+    assert.equal(dequeuedAfterFailure, false, 'runPool must stop dequeuing after a worker fails');
+  }
+
+  await runPool(parallelJobs, job => job());
+
   const initialListeners = process.listenerCount('SIGTERM');
   const interrupted = runAgent([process.execPath, '-e', 'setInterval(()=>{},1000);'], root, '', 5000);
   process.emit('SIGTERM');
   assert.equal((await interrupted).error, 'interrupted');
   assert.equal(process.listenerCount('SIGTERM'), initialListeners);
-  const echo = await runAgent([process.execPath, '-e', 'process.stdin.pipe(process.stdout);'], root, 'hello', 5000);
-  assert.equal(echo.status, 0); assert.equal(echo.stdout, 'hello');
-  assert.equal((await runAgent([join(root, 'missing-agent')], root, '', 1000)).error, 'ENOENT');
-  assert.equal((await runAgent([process.execPath, '-e', 'setInterval(()=>{},1000);'], root, '', 100)).error, 'timeout');
-  assert.equal((await runAgent([process.execPath, '-e', 'process.stdout.write("x".repeat(9*1024*1024));'], root, '', 5000)).error, 'output limit');
-  const config = join(root, 'config.json');
-  // A fake agent tests transport and reporting only, never AI quality.
-  writeFileSync(config, JSON.stringify({ command: [process.execPath, '-e', `require('node:fs').writeFileSync('defaults.cjs',${JSON.stringify(fixes['explicit-values'][1])});`], model: 'fake-test-only', trials: 1 }));
-  const out = join(root, 'results');
-  assert.equal(await main([config, out, 'explicit-values']), 0);
-  const report = JSON.parse(readFileSync(join(out, 'results.json'), 'utf8'));
-  assert.deepEqual(report.results.map(x => [x.arm, x.pass, x.tokens]), [['off', true, null], ['on', true, null]]);
-  assert.match(readFileSync(join(out, 'explicit-values-1-on/prompt.txt'), 'utf8'), /LAZY MODE ACTIVE/u);
-  assert.doesNotMatch(readFileSync(join(out, 'explicit-values-1-off/prompt.txt'), 'utf8'), /LAZY MODE ACTIVE/u);
-  const passingConfig = readFileSync(config, 'utf8');
+
   for (const signal of ['SIGINT', 'SIGTERM']) {
     const ready = join(root, `ready-${signal}`);
     const cancelledOut = join(root, `cancelled-${signal}`);
@@ -218,31 +335,7 @@ try {
     assert.equal(saved.results[0].pass, false);
     assert.throws(() => process.kill(Number(readFileSync(ready, 'utf8')), 0), { code: 'ESRCH' });
   }
-  const balancedConfig = JSON.parse(passingConfig);
-  delete balancedConfig.trials; // Exercise the default three trials.
-  writeFileSync(config, JSON.stringify(balancedConfig));
-  const balancedOut = join(root, 'balanced-results');
-  assert.equal(await main([config, balancedOut]), 0);
-  const balancedRows = JSON.parse(readFileSync(join(balancedOut, 'results.json'), 'utf8')).results;
-  assert.equal(balancedRows.length, tasks.length * 3 * 2);
-  const firstArms = balancedRows.filter((row, index) => index % 2 === 0).map(row => row.arm);
-  assert.equal(firstArms.filter(arm => arm === 'off').length, firstArms.length / 2, 'default run must balance first-arm cache effects');
-  for (let index = 0; index < balancedRows.length; index += 2) {
-    assert.notEqual(balancedRows[index].arm, balancedRows[index + 1].arm);
-    assert.equal(balancedRows[index].task, balancedRows[index + 1].task);
-    assert.equal(balancedRows[index].trial, balancedRows[index + 1].trial);
-  }
-  writeFileSync(config, passingConfig);
-  const failedOut = join(root, 'failed-results');
-  const failedConfig = JSON.parse(readFileSync(config, 'utf8'));
-  failedConfig.command[2] += 'process.exitCode=1;';
-  writeFileSync(config, JSON.stringify(failedConfig));
-  assert.equal(await main([config, failedOut, 'explicit-values']), 0);
-  assert.ok(JSON.parse(readFileSync(join(failedOut, 'results.json'), 'utf8')).results.every(x => !x.pass));
-  await assert.rejects(main([config, out, 'explicit-values']), /EEXIST/u);
-  await assert.rejects(main([config, join(root, 'bad-task'), 'missing']), /unknown task/u);
-  writeFileSync(config, JSON.stringify({ command: [], model: 'bad', trials: 0 }));
-  await assert.rejects(main([config]), /invalid/u);
+
   console.log(`benchmarks: ${tasks.length} task baselines, fixes, mutations, runner failures, metrics, and paired evidence passed`);
 } finally {
   rmSync(root, { recursive: true, force: true });

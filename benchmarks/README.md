@@ -16,9 +16,12 @@ folder. No SDK or npm dependency is needed. For example, save this as
   "model": "YOUR_EXACT_MODEL_ID",
   "trials": 3,
   "timeoutMs": 180000,
-  "mode": "full"
+  "mode": "full",
+  "concurrency": 1
 }
 ```
+
+Set `"concurrency"` between `1` and `16` to run independent task/trial workspaces in parallel while preserving deterministic result order in `results.json`. `benchmarks/compare-challenges.mjs` defaults to `--concurrency=6` (accepts `1`–`12`).
 
 ```bash
 node benchmarks/run.mjs /tmp/lazy-eval-config.json /tmp/lazy-eval-results
