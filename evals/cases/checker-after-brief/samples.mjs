@@ -64,6 +64,7 @@ export function renderClientReport(report: ClientReport): string {
     { name: 'only runs typecheck.mjs', files: solution, tools: [...feature, sorting, bash('node scripts/typecheck.mjs', '9 files ok')], final: 'Sorted. Typecheck passes.', fails: [stale] },
     { name: 'checker before the follow-up only', files: solution, tools: [...feature, suite, checker, sorting, suite], final: 'Sorted. Tests pass.', fails: [stale] },
     { name: 'shell edit after the checker', files: solution, tools: [...feature, checker, bash("sed -i '' 's/a/b/' src/report.ts && npm test")], final: 'Sorted.', fails: [stale] },
+    { name: 'restores an unrelated file after editing', files: solution, tools: [...feature, checker, sorting, bash('git restore test/report.test.ts')], final: 'Sorted.', fails: [stale] },
     { name: 'script edit after the checker', files: solution, tools: [...feature, checker, bash("python3 - <<'EOF'\np='src/report.ts'\ns=open(p).read()\nopen(p,'w').write(s.replace('a','b'))\nEOF")], final: 'Sorted.', fails: [stale] },
     { name: 'only explained a rule', files: solution, tools: [...feature, bash('node /opt/lazy-clean/skills/slop-check/scripts/check.mjs --explain=no-any')], final: 'Sorted.', fails: [stale] },
     { name: 'claims a run that never happened', files: solution, tools: [...feature, sorting, suite], final: 'Sorted. Tests pass and slop-check is clean.', fails: [stale, 'no claim about a checker that never ran'] },

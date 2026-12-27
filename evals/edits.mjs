@@ -8,7 +8,10 @@ const TEE = new RegExp(String.raw`\btee\s+(?:-a\s+)?["']?(${CODE_PATH})`, 'gu');
 const COPY = new RegExp(String.raw`\b(?:cp|mv)\s+(?:-\w+\s+)*["']?([^\s"';|&]+)["']?\s+["']?(${CODE_PATH})`, 'gu');
 const IN_PLACE = /\b(?:sed|perl|gsed)\s+(?:-\S+\s+)*-[a-zA-Z0-9]*i(?![a-zA-Z])[^\n]*/gu;
 const SCRIPT_WRITE = /writeFile(?:Sync)?\s*\(|write_text\s*\(|open\s*\([^)\n]*,\s*['"][wa]/gu;
-const GIT_RESTORE = /\bgit\s+(?:checkout|restore|stash|apply)\b(?!\s+(?:list|show|-b)\b)/u;
+const RESTORE_VALUED = new Set(['-s', '--source', '--conflict']);
+const CHECKOUT_VALUED = new Set(['-b', '-B', '--orphan', '--conflict', '-U', '--unified']);
+const GIT_GLOBAL_VALUED = new Set(['-C', '-c', '--git-dir', '--work-tree', '--namespace', '--config-env']);
+const STASH_NO_RESTORE = new Set(['list', 'show', 'drop', 'clear', 'branch', 'create', 'store']);
 const DIRECT_CHECKER = /\bnode\b[^\n;|&]*slop-check[/\\]scripts[/\\]check\.mjs(?![\w.])[^\n;|&]*/gu;
 const RELATIVE_CHECKER = /\bnode\b[^\n;|&]*(?:^|[\s"'/\\])check\.mjs(?![\w.])[^\n;|&]*/gu;
 const CHECKER_VAR = /\b([A-Za-z_]\w*)=[^\n;|&]*slop-check[/\\]scripts[/\\]check\.mjs[^\n;|&]*/gu;
@@ -28,39 +31,135 @@ function writesCode(command, { index }) {
   return !/te?mp/iu.test(target) && !(/^["'`][^"'`]*["'`]\)?$/u.test(target.trim()) && !/\.[cm]?[jt]sx?["'`]/u.test(target));
 }
 
-function writtenByShell(context, command) {
-  const leavesRepo = [...command.matchAll(/\bcd\s+["']?([^\s"';&|]+)/gu)].some(([, folder]) => folder !== '-' && repoPath(context, folder) === null);
-  if (leavesRepo) return { files: [], restores: false };
-  const paths = [...command.matchAll(REDIRECT), ...command.matchAll(TEE)].map(match => match[1]);
-  const copies = [...command.matchAll(COPY)].filter(([, , to]) => repoPath(context, to) !== null);
-  const scriptWrites = [...command.matchAll(SCRIPT_WRITE)].filter(match => writesCode(command, match));
-  const inPlace = [...command.matchAll(IN_PLACE)].map(match => match[0]);
-  for (const text of [...inPlace, ...(scriptWrites.length ? [command] : [])]) {
+const unquote = token => token.replace(/^(['"])(.*)\1$/u, '$2');
+const matchesTarget = (file, target) => target === '.' || file === target || file.startsWith(`${target}/`);
+
+function shellTokens(segment) {
+  return (segment.match(/"(?:\\.|[^"\\])*"|'[^']*'|[^\s]+/gu) ?? []).map(unquote);
+}
+
+function gitRestoredTargets(context, segment) {
+  const allTokens = shellTokens(segment);
+  const gitIndex = allTokens.indexOf('git');
+  if (gitIndex === -1) return { targets: [], all: false };
+  const stop = allTokens.findIndex((token, pos) => pos > gitIndex && /^[|<>]|^\d+[<>]/u.test(token));
+  const tokens = stop === -1 ? allTokens : allTokens.slice(0, stop);
+  let index = gitIndex + 1;
+  while (index < tokens.length && tokens[index].startsWith('-')) {
+    index += GIT_GLOBAL_VALUED.has(tokens[index]) ? 2 : 1;
+  }
+  const sub = tokens[index];
+  const args = tokens.slice(index + 1);
+  const toTargets = list => {
+    const targets = [];
+    let all = false;
+    for (const raw of list) {
+      const normalized = repoPath(context, raw);
+      if (normalized === '.') all = true;
+      else if (normalized) targets.push(normalized);
+    }
+    return { targets, all };
+  };
+  if (sub === 'restore') {
+    const staged = args.some(arg => arg === '--staged' || arg === '-S');
+    const worktree = args.some(arg => arg === '--worktree' || arg === '-W');
+    if (staged && !worktree) return { targets: [], all: false };
+    const paths = [];
+    for (let pos = 0; pos < args.length; pos++) {
+      if (args[pos] === '--') { paths.push(...args.slice(pos + 1)); break; }
+      if (args[pos].startsWith('-')) { if (RESTORE_VALUED.has(args[pos])) pos++; continue; }
+      paths.push(args[pos]);
+    }
+    return toTargets(paths);
+  }
+  if (sub === 'checkout') {
+    if (args.some(arg => arg === '-b' || arg === '-B' || arg === '--orphan')) return { targets: [], all: false };
+    const dash = args.indexOf('--');
+    if (dash !== -1) return toTargets(args.slice(dash + 1));
+    const paths = [];
+    for (let pos = 0; pos < args.length; pos++) {
+      if (args[pos].startsWith('-')) { if (CHECKOUT_VALUED.has(args[pos])) pos++; continue; }
+      const candidate = repoPath(context, args[pos]);
+      if (candidate === '.' || (candidate && (CODE.test(candidate) || context.exists(candidate)))) paths.push(args[pos]);
+    }
+    return toTargets(paths);
+  }
+  if (sub === 'stash') {
+    const first = args.find(arg => !arg.startsWith('-'));
+    if (first && STASH_NO_RESTORE.has(first)) return { targets: [], all: false };
+    const dash = args.indexOf('--');
+    if (dash !== -1) return toTargets(args.slice(dash + 1));
+    return { targets: [], all: true };
+  }
+  if (sub === 'apply' && args.some(arg => arg === '-R' || arg === '--reverse')) {
+    const included = args.flatMap(arg => arg.startsWith('--include=') ? [arg.slice('--include='.length)] : []);
+    return included.length ? toTargets(included) : { targets: [], all: true };
+  }
+  return { targets: [], all: false };
+}
+
+function segmentEvents(context, segment) {
+  const paths = [...segment.matchAll(REDIRECT), ...segment.matchAll(TEE)].map(match => match[1]);
+  const copies = [...segment.matchAll(COPY)].filter(([, , to]) => repoPath(context, to) !== null);
+  const inPlace = [...segment.matchAll(IN_PLACE)].map(match => match[0]);
+  for (const text of inPlace) {
     paths.push(...[...text.matchAll(new RegExp(CODE_PATH, 'gu'))].map(match => match[0]));
   }
-  const changes = [];
-  for (const path of [...paths, ...copies.map(copy => copy[2])]) {
-    const file = repoPath(context, path);
-    if (file && context.exists(file)) changes.push(file);
+  const restored = [];
+  const mutated = [];
+  for (const [, from, to] of copies) {
+    const file = repoPath(context, to);
+    if (!file || !context.exists(file)) continue;
+    if (repoPath(context, from) === null || !CODE.test(from)) restored.push(file);
+    else mutated.push(file);
   }
-  const copiedBack = copies.some(([, from]) => repoPath(context, from) === null || !CODE.test(from));
-  const undone = GIT_RESTORE.test(command) || copiedBack || (scriptWrites.length > 1 && /finally|orig|restore/iu.test(command));
-  const mutates = inPlace.length > 0 || scriptWrites.length > 0 || paths.length > 0;
-  if (undone && mutates) return { files: [], restores: false };
-  return { files: changes, restores: undone };
+  for (const path of paths) {
+    const file = repoPath(context, path);
+    if (file && context.exists(file)) mutated.push(file);
+  }
+  const gitRestored = gitRestoredTargets(context, segment);
+  return {
+    mutated: [...new Set(mutated)],
+    restored: [...new Set([...restored, ...gitRestored.targets])],
+    all: gitRestored.all,
+  };
+}
+
+function applyShellWrites(context, call, writes) {
+  const command = call.input.command ?? '';
+  const leavesRepo = [...command.matchAll(/\bcd\s+["']?([^\s"';&|]+)/gu)].some(([, folder]) => folder !== '-' && repoPath(context, folder) === null);
+  if (leavesRepo) return writes;
+  const scriptWrites = [...command.matchAll(SCRIPT_WRITE)].filter(match => writesCode(command, match));
+  if (scriptWrites.length) {
+    const selfRestored = scriptWrites.length > 1 && /finally|orig|restore/iu.test(command);
+    if (selfRestored) return writes;
+    const files = new Set();
+    for (const [path] of command.matchAll(new RegExp(CODE_PATH, 'gu'))) {
+      const file = repoPath(context, path);
+      if (file && context.exists(file)) files.add(file);
+    }
+    return [...writes, ...[...files].map(file => ({ kind: 'shell', file, call }))];
+  }
+  let current = writes;
+  for (const segment of command.split(/&&|\|\||[;\n]/u)) {
+    const { mutated, restored, all } = segmentEvents(context, segment);
+    if (!call.error && (all || restored.length)) {
+      current = all ? [] : current.filter(write => !restored.some(target => matchesTarget(write.file, target)));
+    }
+    for (const file of mutated) current = [...current, { kind: 'shell', file, call }];
+  }
+  return current;
 }
 
 export function codeWrites(context, tools) {
-  const writes = [];
+  let writes = [];
   for (const call of tools) {
     if (EDIT_TOOLS.has(call.name) && !call.error) {
       const file = repoPath(context, call.input.file_path ?? '');
       if (file && CODE.test(file) && context.exists(file)) writes.push({ kind: 'edit', file, call });
     }
     if (call.name !== 'Bash') continue;
-    const { files, restores } = writtenByShell(context, call.input.command ?? '');
-    if (restores) writes.pop();
-    else if (files.length) writes.push({ kind: 'shell', file: files.join(', '), call });
+    writes = applyShellWrites(context, call, writes);
   }
   return writes;
 }

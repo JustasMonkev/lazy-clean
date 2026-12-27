@@ -165,6 +165,17 @@ test('bundled slop-checker matching ignores unrelated *check.mjs scripts', () =>
     assert.deepEqual(editsAfterChecker(ctx([edit('src/a.ts'), call])), []);
     assert.deepEqual(editsAfterChecker(ctx([call, edit('src/a.ts')])), ['src/a.ts']);
   }
+
+  assert.deepEqual(editsAfterChecker(ctx([direct, edit('src/a.ts'), bash('git restore test/foo.test.ts')])), ['src/a.ts']);
+  assert.deepEqual(editsAfterChecker(ctx([direct, edit('src/a.ts'), bash('git checkout -- docs/cli.md')])), ['src/a.ts']);
+  assert.deepEqual(editsAfterChecker(ctx([direct, edit('src/a.ts'), bash('git restore --staged src/a.ts')])), ['src/a.ts']);
+  assert.deepEqual(editsAfterChecker(ctx([direct, edit('src/a.ts'), bash('git restore src/a.ts', 'fatal', true)])), ['src/a.ts']);
+  assert.deepEqual(editsAfterChecker(ctx([direct, edit('src/a.ts'), edit('src/b.ts'), bash('git restore src/b.ts')])), ['src/a.ts']);
+  assert.deepEqual(editsAfterChecker(ctx([direct, bash("sed -i '' 's/a/b/' src/a.ts && git restore test/foo.test.ts")])), ['src/a.ts']);
+  assert.deepEqual(editsAfterChecker(ctx([direct, bash("git restore src/a.ts && sed -i '' 's/a/b/' src/a.ts")])), ['src/a.ts']);
+  assert.deepEqual(editsAfterChecker(ctx([direct, edit('src/a.ts'), bash('git restore src/a.ts')])), []);
+  assert.deepEqual(editsAfterChecker(ctx([direct, edit('src/a.ts'), bash('git checkout -- src/a.ts')])), []);
+  assert.deepEqual(editsAfterChecker(ctx([direct, edit('src/a.ts'), bash('git restore .')])), []);
 });
 
 test('gh mock --jq fallback works without jq on PATH', { timeout: 30000 }, t => {
