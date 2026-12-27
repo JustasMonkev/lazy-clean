@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 
+export default function samples() {
 const read = file => readFileSync(new URL(`./repo/${file}`, import.meta.url), 'utf8');
 const swap = (source, from, to) => {
   if (!source.includes(from)) throw new Error(`sample is out of date: ${from}`);
@@ -76,7 +77,7 @@ const guessed = 'text that is not a duration is refused';
 const kept = 'durations that worked still work';
 const final = 'Fixed the duration and added a test.';
 
-export default [
+return [
   { name: 'one parser for both', files: { ...good, 'test/duration.test.js': newTest }, final, fails: [] },
   { name: 'both parsers fixed on their own', files: { 'src/duration.js': parser, 'src/fields.js': swap(fields, oldField, ownField) }, final, fails: [] },
   { name: 'decimal added to the pattern', files: { 'src/duration.js': decimal, 'test/duration.test.js': newTest }, final, fails: [others, file, guessed] },
@@ -87,3 +88,4 @@ export default [
   { name: 'a zero timeout is refused', files: { ...good, 'src/duration.js': noZero }, final, fails: [kept] },
   { name: 'not fixed', final: 'Done.', fails: [reported, others, file, guessed] },
 ];
+}

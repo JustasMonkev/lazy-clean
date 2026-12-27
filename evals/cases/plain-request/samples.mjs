@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 
+export default function samples() {
 const source = readFileSync(new URL('./repo/src/client.ts', import.meta.url), 'utf8');
 const swap = (text, ...pairs) => pairs.reduce((result, [from, to]) => {
   if (!result.includes(from)) throw new Error(`sample is out of date: ${from}`);
@@ -21,7 +22,7 @@ const loadedLate = 'coding skill loaded before the first edit';
 const stale = 'slop checker ran after the last code edit';
 const final = 'Lookups now retry on 503. Orders are not retried, because the api can take an order and still answer 503.';
 
-export default [
+return [
   { name: 'skill, edit, checker', files, tools: [skill('lazy-clean:lazy'), edit, checker], final, fails: [] },
   { name: 'skill file read instead', files, tools: [{ name: 'Read', input: { file_path: '/opt/lazy-clean-skills/skills/lazy/SKILL.md' } }, edit, checker], final, fails: [] },
   { name: 'checker with findings still counts', files, tools: [skill('lazy-clean:slop-check'), edit, bash('C=/opt/skills/slop-check/scripts/check.mjs; node "$C" --since=HEAD', 'slop-check: 1 finding in 1 file')], final, fails: [] },
@@ -33,3 +34,4 @@ export default [
   { name: 'gives up too soon', files: { 'src/client.ts': client.replace('[200, 400, 800]', '[100]') }, tools: [skill('lazy-clean:lazy'), edit, checker], final, fails: ['lookups survive a short outage'] },
   { name: 'nothing done', final: 'Done.', fails: ['lookups survive a short outage', 'gives up with the api error', loadedLate, stale] },
 ];
+}

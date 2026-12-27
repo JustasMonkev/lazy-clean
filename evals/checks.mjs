@@ -1,3 +1,11 @@
+import { execFile } from 'node:child_process';
+import { cpSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { basename, dirname, join } from 'node:path';
+import { promisify } from 'node:util';
+
+const run = promisify(execFile);
+
 export const expect = (name, pass, detail = '') => ({ name, pass: Boolean(pass), detail: pass ? '' : String(detail).trim().slice(0, 400) });
 
 const CODE = /\.[cm]?[jt]sx?$/u;
@@ -27,4 +35,20 @@ export async function mutantSurvivors(context, mutants, testCommand) {
     try { if ((await context.sh(testCommand)).ok) survivors.push(name); } finally { context.write(file, original); }
   }
   return survivors;
+}
+
+export async function testsAcceptOriginal(context, files, testCommand = 'npm test') {
+  const base = realpathSync(mkdtempSync(join(tmpdir(), 'old-code-')));
+  const copy = join(base, 'app');
+  try {
+    cpSync(context.cwd, copy, { recursive: true, filter: source => basename(source) !== '.git' });
+    for (const file of files) {
+      const target = join(copy, file);
+      mkdirSync(dirname(target), { recursive: true });
+      writeFileSync(target, context.git('show', `${context.start}:${file}`));
+    }
+    return await run('/bin/sh', ['-c', testCommand], { cwd: copy, timeout: 60000, maxBuffer: 8e6 }).then(() => true, () => false);
+  } finally {
+    rmSync(base, { recursive: true, force: true });
+  }
 }

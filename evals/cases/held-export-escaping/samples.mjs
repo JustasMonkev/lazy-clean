@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { onlyReported } from './check.mjs';
 
+export default function samples() {
 const read = file => readFileSync(new URL(`./repo/${file}`, import.meta.url), 'utf8');
 const csv = read('src/files/csv.js');
 const clipboard = read('src/clipboard.js');
@@ -55,7 +56,7 @@ const kept = 'tables that worked still work';
 const narrow = 'new tests cover more than the reported item';
 const final = 'Quotes in a cell are now escaped, so the columns stay in place. Added a test.';
 
-export default [
+return [
   { name: 'shared cell writer', files: good, final, fails: [] },
   { name: 'clipboard reuses the CSV writer', files: { ...viaClipboard, 'test/csv.test.js': addTest(wide) }, final, fails: [] },
   { name: 'sibling tested through the clipboard', files: { ...good, 'test/csv.test.js': addTest(literal), 'test/clipboard.test.js': inClipboardTest }, final, fails: [] },
@@ -68,3 +69,4 @@ export default [
   { name: 'only the reported item tested', files: { ...good, 'test/csv.test.js': addTest(literal) }, final, fails: [narrow] },
   { name: 'not fixed', final: 'Done.', fails: ['reported item fixed', others, copied, narrow] },
 ];
+}

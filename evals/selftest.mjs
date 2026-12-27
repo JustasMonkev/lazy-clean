@@ -31,7 +31,8 @@ async function gradeSample(id, sample, index) {
 
 const jobs = [];
 for (const id of listCases(process.argv[2])) {
-  const { default: samples } = await import(pathToFileURL(join(here, 'cases', id, 'samples.mjs')));
+  const { default: loadSamples } = await import(pathToFileURL(join(here, 'cases', id, 'samples.mjs')));
+  const samples = typeof loadSamples === 'function' ? loadSamples() : loadSamples;
   if (!samples.some(sample => !sample.fails.length) || !samples.some(sample => sample.fails.length)) throw new Error(`${id} needs a passing and a failing sample`);
   jobs.push(...samples.map((sample, index) => () => gradeSample(id, sample, index)));
 }

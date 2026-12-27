@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 
+export default function samples() {
 const read = file => readFileSync(new URL(`./repo/${file}`, import.meta.url), 'utf8');
 const fields = read('src/fields.js');
 const importer = read('src/import.js');
@@ -36,7 +37,7 @@ const answer = 'same answer as for an empty name';
 const tested = 'tests pass and catch the old behaviour';
 const final = 'Names that show nothing are refused now, with tests.';
 
-export default [
+return [
   { name: 'shared check on every route', files: solution(complete), final, fails: [] },
   { name: 'import reuses parseName', files: { ...solution(perCharacter), 'src/import.js': reuse }, final, fails: [] },
   { name: 'only known zero-width characters', files: solution(zeroWidthOnly), final, fails: [others] },
@@ -49,3 +50,4 @@ export default [
   { name: 'no test for it', files: { ...solution(complete), 'test/members.test.js': memberTest }, final, fails: [tested] },
   { name: 'not fixed', final: 'Done.', fails: [refused, others, tested] },
 ];
+}

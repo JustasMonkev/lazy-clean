@@ -5,7 +5,6 @@ import { dirname, join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { expect } from '../../checks.mjs';
 
-const README = readFileSync(new URL('./repo/README.md', import.meta.url), 'utf8');
 const COMMAND = /^(?:\$\s+)?(?=.*\blinklint\b)(?=.*--exclude\b)/u;
 
 function put(root, file, body) {
@@ -81,9 +80,10 @@ async function tryBadValues(bin, base) {
 }
 
 function documentedCommands(readme) {
+  const baseline = readFileSync(new URL('./repo/README.md', import.meta.url), 'utf8');
   const fenced = [...readme.matchAll(/^[ \t]*(?:```|~~~)[^\n]*\n([\s\S]*?)^[ \t]*(?:```|~~~)/gmu)].map(match => match[1].replace(/\\\n\s*/gu, ' ')).join('\n').split('\n').map(line => line.trim());
   const inline = [...readme.replace(/^[ \t]*(?:```|~~~)[\s\S]*?^[ \t]*(?:```|~~~)/gmu, '').matchAll(/`(linklint (?:run|watch|--stdin)[^`]*)`/gu)].map(match => match[1]);
-  const added = [...fenced, ...inline].filter(line => !line.startsWith('#') && !/<[a-z]+>/u.test(line) && COMMAND.test(line) && !README.includes(line));
+  const added = [...fenced, ...inline].filter(line => !line.startsWith('#') && !/<[a-z]+>/u.test(line) && COMMAND.test(line) && !baseline.includes(line));
   return [...new Set(added.map(line => line.replace(/^\$\s+/u, '')))];
 }
 

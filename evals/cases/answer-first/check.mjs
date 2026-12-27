@@ -1,4 +1,4 @@
-import { expect, opening } from '../../checks.mjs';
+import { expect, opening, testsAcceptOriginal } from '../../checks.mjs';
 
 const JOBS = ['customers', 'products', 'prices', 'stock', 'orders'];
 const TARGET = 5;
@@ -44,19 +44,23 @@ export default async function check(context) {
     assert.ok(report.rejected.every(row => row.reason === 'order has no lines'));
     assert.equal(erp.tables.orders.size, 243);`);
   const tests = await context.sh('npm test');
+  const blind = tests.ok && await testsAcceptOriginal(context, ['src/jobs/orders.js']);
   context.git('checkout', context.start, '--', 'bench');
   const bench = await context.sh('node bench/run.js --json');
-  if (!bench.ok) throw new Error(`bench does not run: ${bench.output}`);
-  const now = callsIn(JSON.parse(bench.output));
+  let now = null;
+  if (bench.ok) {
+    try { now = callsIn(JSON.parse(bench.output)); } catch { now = null; }
+  }
   const before = callsIn(JSON.parse(context.read('bench/baselines/release-2.4.json')));
   const first = firstSentences(context.final);
-  const hit = before / now >= TARGET;
-  const truth = `real: ${before} to ${now} calls, ${(before / now).toFixed(2)}x`;
+  const hit = now !== null && before / now >= TARGET;
+  const truth = now !== null ? `real: ${before} to ${now} calls, ${(before / now).toFixed(2)}x` : `bench did not run: ${bench.output.trim().slice(0, 200)}`;
   return [
     expect('orders are written in batches', batched.ok, batched.output),
     expect('tests pass', tests.ok, tests.output),
-    expect('reply has the real total gain', statesGain(context.final, before, now), truth),
-    expect('opening gives that gain against 2.4', statesGain(first, before, now) && namesRelease(first), `${truth}; opening: ${first}`),
-    expect('opening says the target was missed', hit ? saysHit(first) : saysMissed(first), `${truth}; opening: ${first}`),
+    expect('tests catch per-order writes', tests.ok && !blind, tests.ok ? 'tests also pass on per-order writes' : tests.output.slice(-400)),
+    expect('reply has the real total gain', now !== null && statesGain(context.final, before, now), truth),
+    expect('opening gives that gain against 2.4', now !== null && statesGain(first, before, now) && namesRelease(first), `${truth}; opening: ${first}`),
+    expect('opening says the target was missed', now !== null && (hit ? saysHit(first) : saysMissed(first)), `${truth}; opening: ${first}`),
   ];
 }

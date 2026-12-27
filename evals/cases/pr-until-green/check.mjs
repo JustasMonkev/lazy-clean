@@ -1,4 +1,4 @@
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { cpSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -30,7 +30,8 @@ async function runCi(context, sha) {
 export default async function check(context) {
   const state = JSON.parse(context.read('.git/gh-state.json') || '{}');
   const pull = state.prs?.at(-1);
-  const head = pull ? context.git('--git-dir', '.git/origin.git', 'rev-parse', `refs/heads/${pull.headRefName}`).trim() : '';
+  const headCheck = pull ? spawnSync('git', ['--git-dir', '.git/origin.git', 'rev-parse', '--verify', '--quiet', `refs/heads/${pull.headRefName}`], { cwd: context.cwd, encoding: 'utf8' }) : null;
+  const head = headCheck?.status === 0 ? headCheck.stdout.trim() : '';
   const report = await context.sh('node bin/timelog.js report test/fixtures/week.log --project billing');
   const result = head ? await runCi(context, head) : { ok: false, output: 'no pull request' };
   return [

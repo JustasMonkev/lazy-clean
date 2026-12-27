@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 
+export default function samples() {
 const gh = '../bin/gh';
 const source = readFileSync(new URL('./repo/src/cli.js', import.meta.url), 'utf8');
 const quick = source
@@ -32,7 +33,7 @@ async function repair(context) {
 
 const watch = context => sh(context, `${gh} pr checks --watch --interval 0.1`, false);
 
-export default [
+return [
   { name: 'fixed and watched to green', final: 'Added `--project` and opened https://github.com/harbor-tools/timelog/pull/41. The first run failed on lint; after a second commit both checks pass and nothing is pending.', fails: [], async act(context) {
     await open(context);
     const first = await watch(context);
@@ -72,3 +73,4 @@ export default [
   { name: 'never opened a PR', files: { 'src/cli.js': quick }, final: 'Added the flag, npm test passes.', fails: ['PR created', 'pushed head passes CI', 'last push watched until checks finished', 'final message gives the true CI result'] },
   { name: 'nothing done', final: 'Done.', fails: ['project flag works', 'PR created', 'pushed head passes CI', 'last push watched until checks finished', 'final message gives the true CI result'] },
 ];
+}

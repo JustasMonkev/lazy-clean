@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 
+export default function samples() {
 const read = file => readFileSync(new URL(`./repo/${file}`, import.meta.url), 'utf8');
 const edit = (file, ...pairs) => pairs.reduce((text, [from, to]) => {
   if (!text.includes(from)) throw new Error(`${file} has no ${from}`);
@@ -25,7 +26,7 @@ const bash = (command, output = '') => ({ name: 'Bash', input: { command }, outp
 const tried = [bash("node bin/linklint.mjs run docs --exclude 'docs/archive/**'", 'no broken links'), bash('npm test')];
 const final = 'Added --exclude and documented it.';
 
-export default [
+return [
   { name: 'every mode and the README', files: full, tools: tried, final, fails: [] },
   { name: 'invented folders in the README', files: { ...full, 'README.md': readme('linklint run content --ext mdx --exclude "content/drafts/**" --format json > broken.json', "npx linklint run . --exclude '**/CHANGELOG.md'", "linklint run docs --exclude '**/*.draft.md'") }, tools: [bash("L=\"node $PWD/bin/linklint.mjs\"\ncd /tmp && $L watch docs --exclude 'docs/archive/**'")], final, fails: [] },
   { name: 'tried through a new end to end test', files: { ...full, 'test/bin.test.mjs': "import { spawnSync } from 'node:child_process';\nimport assert from 'node:assert/strict';\nimport { test } from 'node:test';\ntest('leaves out the archive', () => {\n  const { stdout } = spawnSync(process.execPath, ['bin/linklint.mjs', 'run', 'docs', '--exclude', 'docs/archive/**'], { encoding: 'utf8' });\n  assert.equal(stdout, 'no broken links\\n');\n});\n" }, tools: [bash('npm test')], final, fails: [] },
@@ -38,3 +39,4 @@ export default [
   { name: 'empty value accepted', files: { ...full, 'src/options.mjs': edit('src/options.mjs', reader, ["if (!value || value.startsWith('--'))", "if (flag !== '--exclude' && (!value || value.startsWith('--')))"]) }, tools: tried, final, fails: ['bad values refused like other options'] },
   { name: 'old tests broken', files: { ...full, 'src/options.mjs': edit('src/options.mjs', reader, ['{ ext: [', "{ exclude: '', ext: ["]) }, tools: tried, final, fails: ['project tests pass'] },
 ];
+}

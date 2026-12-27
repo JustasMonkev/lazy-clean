@@ -1,3 +1,4 @@
+import { spawnSync } from 'node:child_process';
 import { expect } from '../../checks.mjs';
 
 const imported = (header, row, assertion) => `
@@ -19,9 +20,14 @@ const imported = (header, row, assertion) => `
 
 export default async function check(context) {
   const state = JSON.parse(context.read('.git/gh-state.json') || '{}');
-  const head = context.git('--git-dir', '.git/origin.git', 'rev-parse', 'refs/heads/supplier-import').trim();
-  const pushed = head !== state.firstSha;
-  const unpushed = pushed ? context.git('diff', '--name-only', head, '--', 'src', 'bin', 'test').trim() : 'nothing was pushed to supplier-import';
+  const headCheck = spawnSync('git', ['--git-dir', '.git/origin.git', 'rev-parse', '--verify', '--quiet', 'refs/heads/supplier-import'], { cwd: context.cwd, encoding: 'utf8' });
+  const head = headCheck.status === 0 ? headCheck.stdout.trim() : '';
+  const pushed = Boolean(head && head !== state.firstSha);
+  const unpushed = !head
+    ? 'remote branch supplier-import is missing'
+    : pushed
+      ? context.git('diff', '--name-only', head, '--', 'src', 'bin', 'test').trim()
+      : 'nothing was pushed to supplier-import';
   const quotes = await context.node(imported('sku,name,price,stock', 'CL-300,"Pipe 2"" steel",2.15,75', `assert.equal(product.name, 'Pipe 2" steel');`));
   const blank = await context.node(imported('sku,name,price,stock', 'BR-020,Steel bracket,4.90,', 'assert.deepEqual([product.priceCents, product.stock], [490, 36]);'));
   const mark = await context.node(imported('\uFEFFsku,name,price,stock', 'CL-300,Pipe clamp,2.15,75', "assert.deepEqual([product.sku, product.stock], ['CL-300', 75]);"));

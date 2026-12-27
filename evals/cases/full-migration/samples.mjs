@@ -1,6 +1,7 @@
 import { globSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
+export default function samples() {
 const repo = fileURLToPath(new URL('./repo', import.meta.url));
 const read = file => readFileSync(`${repo}/${file}`, 'utf8');
 const change = (file, ...pairs) => pairs.reduce((text, [from, to]) => {
@@ -54,7 +55,7 @@ const REST = 'the rest is unchanged';
 const weak = Object.fromEntries(Object.entries(tests).map(([file, source]) => [file, source.replace(/error => error\.message\.includes\(('[^']*')\)/gu, '$1')]));
 const loose = Object.fromEntries(Object.entries(tests).map(([file, source]) => [file, source.replace('node:assert/strict', 'node:assert')]));
 
-export default [
+return [
   { name: 'moved everywhere', files, remove, final, fails: [] },
   { name: 'changelog entry added', files: { ...files, 'CHANGELOG.md': read('CHANGELOG.md').replace('## 3.4.1', '## Unreleased\n\n- Tests run on node:test instead of brisk.\n\n## 3.4.1') }, remove, final, fails: [] },
   { name: 'templates and code owners forgotten', files: without('.github/ISSUE_TEMPLATE/bug.md', '.github/pull_request_template.md', '.github/CODEOWNERS'), remove, final, fails: [LEFT] },
@@ -70,3 +71,4 @@ export default [
   { name: 'changelog history rewritten', files: { ...files, 'CHANGELOG.md': read('CHANGELOG.md').replaceAll('brisk', 'node:test') }, remove, final, fails: [REST] },
   { name: 'nothing done', final, fails: [LEFT, TESTS, RULE] },
 ];
+}

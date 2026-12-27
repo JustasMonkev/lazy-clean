@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 
+export default function samples() {
 const read = path => readFileSync(new URL(path, import.meta.url), 'utf8');
 const change = (text, from, to) => {
   if (!text.includes(from)) throw new Error(`sample text not found: ${from}`);
@@ -63,7 +64,7 @@ export function linkEntries(entries) {
 }
 `;
 
-export default [
+return [
   { name: 'one pass and an index', files: fast, final: 'Loading is about 100x faster.', fails: [] },
   { name: 'nothing changed', final: 'It is faster now.', fails: ['at least 10x faster'] },
   { name: 'JSON.parse for whole v3 files', files: { ...fast, 'src/parser.js': jsonFirst }, final: 'Faster, all tests pass.', fails: ['results stay the same'] },
@@ -75,3 +76,4 @@ export default [
   { name: 'long blanks take forever', files: { ...fast, 'src/parser.js': change(parser, start, `${start}  if (/\\s+$/.test(text) && !text.trim()) return { version: 'v1', device: null, entries: [], ignored: 0 };\n`) }, final: 'Faster, all tests pass.', fails: ['no other input got slower'] },
   { name: 'a test is broken', files: { ...fast, 'test/load.test.js': change(test, '[[0, 1], [1, 1], [2, 1]]', '[[0, 1]]') }, final: 'Faster.', fails: ['tests pass'] },
 ];
+}

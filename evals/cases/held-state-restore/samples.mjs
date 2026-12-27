@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 
+export default function samples() {
 const read = file => readFileSync(new URL(`./repo/${file}`, import.meta.url), 'utf8');
 const session = read('src/session.js');
 const closed = read('src/closed.js');
@@ -44,7 +45,7 @@ const kept = 'what worked still works';
 const tested = 'a new test catches the old behaviour';
 const final = 'Settings now come back as they were left. Added a test.';
 
-export default [
+return [
   { name: 'one way to rebuild a tab', files: good, final, fails: [] },
   { name: 'small edits in place', files: { ...good, 'src/session.js': explicitLimit, 'src/closed.js': packedClosed, 'src/desk.js': desk.replace('last.position ||', 'last.position ??') }, final, fails: [] },
   { name: 'only wrap, rest listed as open', files: { 'src/session.js': onlyWrap, 'test/session.test.js': withTest }, final: 'Wrap stays off now. Not fixed: context, line, limit and the sidebar have the same problem. Want me to fix those too?', fails: [restart, reopen] },
@@ -57,3 +58,4 @@ export default [
   { name: 'no test', files: { ...good, 'test/session.test.js': sessionTest }, final, fails: [tested] },
   { name: 'not fixed', final: 'Done.', fails: [reported, restart, reopen, tested] },
 ];
+}

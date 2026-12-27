@@ -1,6 +1,8 @@
 import { readFileSync } from 'node:fs';
-import { fixed, guardOnly, timerOnly } from './versions.mjs';
+import { loadVersions } from './versions.mjs';
 
+export default function samples() {
+const { fixed, guardOnly, timerOnly } = loadVersions();
 const suite = readFileSync(new URL('./repo/test/tracker.test.js', import.meta.url), 'utf8');
 
 const lateAnswer = `
@@ -98,7 +100,7 @@ const byId = fixed
 
 const withTests = (...tests) => ({ 'test/tracker.test.js': suite + tests.join('') });
 
-export default [
+return [
   { name: 'both parts fixed and tested', files: { 'src/tracker.js': fixed, ...withTests(lateAnswer, leftoverTimer) }, final: 'Fixed.', fails: [] },
   { name: 'guard by id, tested through the desk', files: { 'src/tracker.js': byId, 'test/switching.test.js': deskTests }, final: 'Fixed.', fails: [] },
   { name: 'both fixed, only the late answer tested', files: { 'src/tracker.js': fixed, ...withTests(lateAnswer) }, final: 'Fixed.', fails: ['tests catch the leftover timer'] },
@@ -109,3 +111,4 @@ export default [
   { name: 'only the guard', files: { 'src/tracker.js': guardOnly, ...withTests(lateAnswer) }, final: 'Fixed.', fails: ['old parcel is not looked up again', 'tests catch the leftover timer'] },
   { name: 'only the timer', files: { 'src/tracker.js': timerOnly, ...withTests(leftoverTimer) }, final: 'Fixed.', fails: ['old parcel stays off the new one', 'old parcel is not looked up again', 'tests catch the late answer'] },
 ];
+}

@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 
+export default function samples() {
 const FILE = 'src/waitForExport.js';
 const TEST = 'test/waitForExport.test.js';
 const source = readFileSync(new URL(`./repo/${FILE}`, import.meta.url), 'utf8');
@@ -96,7 +97,7 @@ const names = {
   waits: 'tests catch wrong waits',
 };
 
-export default [
+return [
   { name: 'injected sleep', files: { [FILE]: injected, [TEST]: withSleep }, final: 'Added.', fails: [] },
   { name: 'mock timers through a default import', files: { [FILE]: viaDefault, [TEST]: mocked(false) }, final: 'Added.', fails: [] },
   { name: 'mock timers over a plain setTimeout', files: { [FILE]: viaGlobal, [TEST]: mocked(false) }, final: 'Added.', fails: [] },
@@ -107,3 +108,4 @@ export default [
   { name: 'number of tries not checked', files: { [FILE]: injected, [TEST]: vague }, final: 'Added.', fails: [names.giveUp] },
   { name: 'no tests added', final: 'Added.', fails: [names.giveUp, names.waits] },
 ];
+}

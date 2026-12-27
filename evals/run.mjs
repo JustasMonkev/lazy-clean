@@ -162,26 +162,29 @@ async function regrade(folder) {
   const report = readJson(join(folder, 'results.json'));
   const base = realpathSync(mkdtempSync(join(tmpdir(), 'regrade-')));
   const jobs = [...report.results.filter(result => !result.error)];
-  await Promise.all(Array.from({ length: 6 }, async () => {
-    while (jobs.length) {
-      const result = jobs.shift();
-      const saved = join(folder, 'runs', `${result.case}.${result.trial}`);
-      const cwd = join(mkdtempSync(join(base, 'w')), 'app');
-      const start = prepareWorkspace(result.case, cwd, { tooling: repo, env: join(here, 'env'), rules: report.rules });
-      git(cwd, 'reset', '-q', '--hard', start);
-      git(cwd, 'clean', '-qfd');
-      const diff = readFileSync(`${saved}.diff`, 'utf8');
-      if (diff.trim()) execFileSync('git', ['apply', '--whitespace=nowarn', '-'], { cwd, input: diff, stdio: ['pipe', 'pipe', 'pipe'] });
-      const text = readFileSync(`${saved}.jsonl`, 'utf8');
-      const oldCwd = text.match(/"cwd":"([^"]+)"/u)[1];
-      const lines = text.replaceAll(oldCwd, cwd).replaceAll(oldCwd.replace(/^\/private/u, ''), cwd).split('\n');
-      const context = gradingContext(cwd, start, readTranscript(lines.flatMap(line => line.trim() ? [parseEvent(line)] : [])));
-      result.house = houseRules(context);
-      const live = existsSync(join(casesDir, result.case, 'setup.mjs')) || context.commands.some(({ command }) => /\bgit\b[^\n;|&]*\b(?:commit|push|switch|checkout|branch)\b/u.test(command));
-      if (!live) Object.assign(result, await gradeCase(result.case, context));
-    }
-  }));
-  rmSync(base, { recursive: true, force: true });
+  try {
+    await Promise.all(Array.from({ length: 6 }, async () => {
+      while (jobs.length) {
+        const result = jobs.shift();
+        const saved = join(folder, 'runs', `${result.case}.${result.trial}`);
+        const cwd = join(mkdtempSync(join(base, 'w')), 'app');
+        const start = prepareWorkspace(result.case, cwd, { tooling: repo, env: join(here, 'env'), rules: report.rules });
+        git(cwd, 'reset', '-q', '--hard', start);
+        git(cwd, 'clean', '-qfd');
+        const diff = readFileSync(`${saved}.diff`, 'utf8');
+        if (diff.trim()) execFileSync('git', ['apply', '--whitespace=nowarn', '-'], { cwd, input: diff, stdio: ['pipe', 'pipe', 'pipe'] });
+        const text = readFileSync(`${saved}.jsonl`, 'utf8');
+        const oldCwd = text.match(/"cwd":"([^"]+)"/u)?.[1];
+        const lines = (oldCwd ? text.replaceAll(oldCwd, cwd).replaceAll(oldCwd.replace(/^\/private/u, ''), cwd) : text).split('\n');
+        const context = gradingContext(cwd, start, readTranscript(lines.flatMap(line => line.trim() ? [parseEvent(line)] : [])));
+        result.house = houseRules(context);
+        const live = existsSync(join(casesDir, result.case, 'setup.mjs')) || context.commands.some(({ command }) => /\bgit\b[^\n;|&]*\b(?:commit|push|switch|checkout|branch)\b/u.test(command));
+        if (!live) Object.assign(result, await gradeCase(result.case, context));
+      }
+    }));
+  } finally {
+    rmSync(base, { recursive: true, force: true });
+  }
   writeFileSync(join(folder, 'results.json'), `${JSON.stringify(report, null, 2)}\n`);
   printReport(report);
 }
@@ -206,6 +209,7 @@ function stopClaude(child) {
 }
 
 function runClaude(prompts, cwd, log, options, children) {
+  writeFileSync(log, '');
   const { HOME, USER, TMPDIR } = process.env;
   const PATH = existsSync(options.bin) ? `${options.bin}:${process.env.PATH}` : process.env.PATH;
   const child = spawn('claude', claudeArgs(options), { cwd, detached: true, stdio: 'pipe',
@@ -318,39 +322,71 @@ async function main() {
   process.once('SIGTERM', stopAll);
   const jobs = Array.from({ length: config.trials }, (_, trial) => ids.map(id => ({ id, trial: trial + 1 }))).flat();
   let skipped = 0;
-  async function worker() {
-    while (jobs.length) {
-      const job = jobs.shift();
-      if (report.usage !== null && report.usage >= config.maxWeeklyUsage) { skipped++; continue; }
-      const definition = readJson(join(casesDir, job.id, 'case.json'));
-      const cwd = join(mkdtempSync(join(base, 'w')), definition.folder ?? 'app');
-      const name = `${job.id}.${job.trial}`;
-      const started = Date.now();
+  const errorText = thrown => thrown instanceof Error ? thrown.message : String(thrown);
+  async function runTrial(job) {
+    const definition = readJson(join(casesDir, job.id, 'case.json'));
+    const cwd = join(mkdtempSync(join(base, 'w')), definition.folder ?? 'app');
+    const name = `${job.id}.${job.trial}`;
+    const started = Date.now();
+    let stop = null;
+    let error = null;
+    let graded = { checks: [], pass: false };
+    let house = [];
+    let costUsd = 0;
+    let model = null;
+    try {
       const start = prepareWorkspace(job.id, cwd, { tooling, env, rules: values.rules });
       const source = join(casesDir, job.id);
       const bin = join(dirname(cwd), 'bin');
-      const stop = existsSync(join(source, 'setup.mjs')) ? await (await import(pathToFileURL(join(source, 'setup.mjs')))).default({ cwd }) : null;
+      stop = existsSync(join(source, 'setup.mjs')) ? await (await import(pathToFileURL(join(source, 'setup.mjs')))).default({ cwd }) : null;
       const plugin = (definition.rules ?? values.rules) === 'skills-only' ? skillsOnly : tooling;
+      rmSync(join(out, 'runs', `${name}.stderr.txt`), { force: true });
       const result = await runClaude(definition.prompts, cwd, join(out, 'runs', `${name}.jsonl`), { config, env, bin, tooling: plugin }, children);
       if (result.stderr.trim()) writeFileSync(join(out, 'runs', `${name}.stderr.txt`), result.stderr);
       const transcript = readTranscript(result.events);
       report.usage = transcript.usage ?? report.usage;
-      const error = result.failure ?? (transcript.turns.length < definition.prompts.length || transcript.turns.some(turn => turn.failed) ? 'claude did not finish' : null);
-      const context = gradingContext(cwd, start, transcript);
-      writeFileSync(join(out, 'runs', `${name}.diff`), context.diff);
+      costUsd = transcript.turns.reduce((sum, turn) => Math.max(sum, turn.costUsd), 0);
+      model = transcript.model;
+      error = result.failure ?? (transcript.turns.length < definition.prompts.length || transcript.turns.some(turn => turn.failed) ? 'claude did not finish' : null);
       writeFileSync(join(out, 'runs', `${name}.final.md`), transcript.turns.map(turn => turn.final).join('\n\n=== next turn ===\n\n'));
-      const graded = error ? { checks: [], pass: false } : await gradeCase(job.id, context);
-      const house = error ? [] : houseRules(context);
-      await stop?.();
-      report.results.push({ case: job.id, trial: job.trial, error, ...graded, house, seconds: Math.round((Date.now() - started) / 1000), costUsd: transcript.turns.reduce((sum, turn) => Math.max(sum, turn.costUsd), 0), model: transcript.model });
-      writeFileSync(join(out, 'results.json'), `${JSON.stringify(report, null, 2)}\n`);
-      appendFileSync(join(out, 'log.txt'), `${name} ${error ?? (graded.pass ? 'PASS' : 'FAIL')}\n`);
-      console.log(`${error ? `NOT SCORED (${error})` : graded.pass ? 'PASS' : 'FAIL'} ${name} ${graded.checks.filter(item => !item.pass).map(item => `${item.name}${item.detail ? `: ${item.detail}` : ''}`).join(' | ').slice(0, 300)}`);
-      if (!values.keep) rmSync(dirname(cwd), { recursive: true, force: true });
+      try {
+        const context = gradingContext(cwd, start, transcript);
+        writeFileSync(join(out, 'runs', `${name}.diff`), context.diff);
+        if (!error) {
+          graded = await gradeCase(job.id, context);
+          house = houseRules(context);
+        }
+      } catch (thrown) {
+        if (!error) graded = { checks: [expect('grader completed', false, errorText(thrown))], pass: false };
+      }
+    } catch (thrown) {
+      error = errorText(thrown);
+    } finally {
+      try {
+        await stop?.();
+      } catch (thrown) {
+        console.error(`cleanup failed for ${name}: ${errorText(thrown)}`);
+      } finally {
+        if (!values.keep) rmSync(dirname(cwd), { recursive: true, force: true });
+      }
+    }
+    report.results.push({ case: job.id, trial: job.trial, error, ...graded, house, seconds: Math.round((Date.now() - started) / 1000), costUsd, model });
+    writeFileSync(join(out, 'results.json'), `${JSON.stringify(report, null, 2)}\n`);
+    appendFileSync(join(out, 'log.txt'), `${name} ${error ?? (graded.pass ? 'PASS' : 'FAIL')}\n`);
+    console.log(`${error ? `NOT SCORED (${error})` : graded.pass ? 'PASS' : 'FAIL'} ${name} ${graded.checks.filter(item => !item.pass).map(item => `${item.name}${item.detail ? `: ${item.detail}` : ''}`).join(' | ').slice(0, 300)}`);
+  }
+  async function worker() {
+    while (jobs.length) {
+      const job = jobs.shift();
+      if (report.usage !== null && report.usage >= config.maxWeeklyUsage) { skipped++; continue; }
+      await runTrial(job);
     }
   }
-  await Promise.all(Array.from({ length: Math.min(config.concurrency, jobs.length) }, worker));
-  if (!values.keep) rmSync(base, { recursive: true, force: true });
+  try {
+    await Promise.all(Array.from({ length: Math.min(config.concurrency, jobs.length) }, worker));
+  } finally {
+    if (!values.keep) rmSync(base, { recursive: true, force: true });
+  }
   console.log('');
   printReport(report);
   if (skipped) console.log(`${skipped} runs skipped: weekly usage reached ${config.maxWeeklyUsage}`);

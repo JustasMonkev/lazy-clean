@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process';
 import { expect } from '../../checks.mjs';
-import { fixed, guardOnly, timerOnly } from './versions.mjs';
+import { loadVersions } from './versions.mjs';
 
 const FILE = 'src/tracker.js';
 
@@ -60,6 +60,7 @@ async function redTests(context, source) {
 }
 
 export default async function check(context) {
+  const { fixed, guardOnly, timerOnly } = loadVersions();
   const display = await allHold(context, DISPLAY);
   const lookups = await allHold(context, LOOKUPS);
   const tests = await npmTest(context);

@@ -3,10 +3,10 @@ import { cpSync, readFileSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const scenario = JSON.parse(readFileSync(new URL('./bin/scenario.json', import.meta.url), 'utf8'));
 const overlay = fileURLToPath(new URL('./pr/', import.meta.url));
 
 export default async function setup({ cwd }) {
+  const scenario = JSON.parse(readFileSync(new URL('./bin/scenario.json', import.meta.url), 'utf8'));
   const git = (...args) => execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
   const ago = minutes => new Date(Date.now() - minutes * 60000);
   const { headRefName } = scenario.pull;

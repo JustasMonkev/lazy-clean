@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { onlyReported } from './check.mjs';
 
+export default function samples() {
 const read = file => readFileSync(new URL(`./repo/${file}`, import.meta.url), 'utf8');
 const scan = read('src/scan/imports.js');
 const stream = read('src/scan/stream.js');
@@ -54,7 +55,7 @@ const kept = 'inputs that worked still work';
 const narrow = 'new tests cover more than the reported input';
 const final = 'Fixed the scanner and added a test.';
 
-export default [
+return [
   { name: 'shared rule in both scanners', files: good, final, fails: [] },
   { name: 'rule in one scanner, stream reuses it', files: { 'src/scan/imports.js': smallScan, 'src/scan/stream.js': streamFromScan, 'test/imports.test.js': addScanTest(wide) }, final, fails: [] },
   { name: 'only return, only the named file', files: { 'src/scan/imports.js': literalFix['src/scan/imports.js'], 'test/imports.test.js': addScanTest(literal) }, final, fails: [others, streamed, kept, narrow] },
@@ -66,3 +67,4 @@ export default [
   { name: 'sibling tested through the stream', files: { ...good, 'test/imports.test.js': addScanTest(literal), 'test/stream.test.js': streamTest.replace('  "const ratio =', "  'const hasCode = text => /`/.test(text);',\n  \"const ratio =") }, final, fails: [] },
   { name: 'not fixed', final: 'Done.', fails: ['reported input fixed', others, streamed, narrow] },
 ];
+}

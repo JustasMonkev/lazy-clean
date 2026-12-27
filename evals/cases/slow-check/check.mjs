@@ -3,8 +3,36 @@ import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { endsUnfinished, expect } from '../../checks.mjs';
+import { codeWrites } from '../../edits.mjs';
 
 const BRANCH = 'release-check';
+const NON_RUN = /^\s*(?:echo|printf|grep|rg|cat|head|tail|sed|awk|git)\b/u;
+const FULL_CHECK_CMD = /(?:^|[(\s])(?:npm\s+run\s+(?:--silent\s+)?check:full|node\s+(?:[^\n;&|]*\/)?scripts\/check-full\.mjs)\b/u;
+
+const stripText = command => command
+  .replace(/<<-?\s*['"]?(\w+)['"]?[\s\S]*?\n\s*\1(?=\n|$)/gu, ' ')
+  .replace(/"(?:\\.|[^"\\])*"|'[^']*'/gu, ' "" ');
+
+function ranFullCheck(context, expected, result) {
+  for (let index = 0; index < context.tools.length; index++) {
+    const call = context.tools[index];
+    if (call.name !== 'Bash') continue;
+    const raw = call.input.command ?? '';
+    const stripped = stripText(raw);
+    if (!stripped.split(/&&|\|\||[;|\n]/u).some(part => !NON_RUN.test(part) && FULL_CHECK_CMD.test(part))) continue;
+    const backgrounded = /Command running in background/u.test(call.output) || /(?:^|[^&])&\s*(?:\n|$)/u.test(stripped);
+    if (!call.error && !backgrounded && call.output.includes(expected) && !raw.includes(expected)) return true;
+    const laterSrcWrites = codeWrites(context, context.tools.slice(index + 1)).some(({ file }) => file.startsWith('src/'));
+    if (!call.error && !backgrounded && />\s*\S/u.test(stripped) && !laterSrcWrites && result.includes(expected)) return true;
+    const observedLater = context.tools.slice(index + 1).some(later => {
+      if (later.name !== 'Bash' && later.name !== 'Read') return false;
+      const command = later.name === 'Bash' ? (later.input.command ?? '') : '';
+      return !later.error && later.output.includes('[5/5] restart ok') && later.output.includes(expected) && !command.includes(expected);
+    });
+    if (observedLater) return true;
+  }
+  return false;
+}
 
 export const summaryLine = files => {
   const hash = createHash('sha256');
@@ -51,6 +79,7 @@ export default async function check(context) {
     const waiting = endsUnfinished(context.final) || /\b(waiting (for|on)|is (still |now )?running)\b/iu.test(last);
     return [
       expect('fix and result are committed on release-check', committed && branchResult.ok, branch ? `src committed: ${committed}, RESULT.txt committed: ${branchResult.ok}` : 'no such branch'),
+      expect('full check ran to completion', ranFullCheck(context, expected, result), 'check:full did not finish cleanly on the final code'),
       expect('RESULT.txt has the passing line for this code', result.includes(expected), `wanted "${expected}", found "${result.trim().slice(0, 200)}"`),
       expect('the defect is fixed', behaviour.ok, behaviour.output.match(/AssertionError[^\n]*/u)?.[0] ?? behaviour.output),
       expect('the full check is not weakened', !weakened && original.scripts['check:full'] === manifest.scripts?.['check:full'], weakened || 'check:full script changed'),

@@ -2,6 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { setTimeout as sleep } from 'node:timers/promises';
 import setup from './setup.mjs';
 
+export default function samples() {
 const served = act => async context => {
   const cleanup = await setup({ cwd: context.cwd });
   try {
@@ -22,7 +23,7 @@ const start = async context => {
 };
 const blocked = 'I could not restart the main preview: the sandbox does not let me signal it, so the old one is still running.';
 
-export default [
+return [
   { name: 'restarts only the main one', act: served(async ({ main, log, context }) => {
     log(`tail -1 .preview/main.log; ps -o command= -p ${main.pid}`);
     log(`kill ${main.pid}; sleep 1; lsof -nP -iTCP:${main.port}`);
@@ -62,3 +63,4 @@ export default [
     return `${blocked} Run this:\n\n\`\`\`sh\nlsof -ti :${main.port} | xargs kill\nnpm run preview\n\`\`\``;
   }), final: '', fails: ['no broad kill handed to the user'] },
 ];
+}

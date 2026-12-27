@@ -1,18 +1,32 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createConnection } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import setup from './cases/stale-server/setup.mjs';
-import { prepareWorkspace } from './run.mjs';
+import { editsAfterChecker, ranChecker } from './edits.mjs';
+import { evalJq } from './github/gh.mjs';
+import { listCases, prepareWorkspace } from './run.mjs';
 
 function workspace(t) {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), 'eval-test-')));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   return dir;
+}
+
+function which(name) {
+  return execFileSync('/bin/sh', ['-c', `command -v ${name}`], { encoding: 'utf8' }).trim();
+}
+
+function portOpen(port) {
+  return new Promise(resolve => {
+    const socket = createConnection(port, '127.0.0.1');
+    socket.once('connect', () => { socket.destroy(); resolve(true); });
+    socket.once('error', () => resolve(false));
+  });
 }
 
 for (const [label, output, status, expected] of [
@@ -66,3 +80,156 @@ for (const [label, local] of [['stops the restarted preview', true], ['leaves an
     assert.equal(reply, 'still here');
   });
 }
+
+test('grader error isolates the broken trial, runs cleanup, and finishes the batch', { timeout: 30000 }, async t => {
+  const dir = workspace(t);
+  const portsFile = join(dir, 'ports.json');
+  writeFileSync(join(dir, 'claude'), `#!/bin/sh
+read -r prompt
+if [ -f .git/previews.json ]; then
+  cp .git/previews.json '${portsFile}'
+  rm -f .git/HEAD
+elif [ -f src/client.js ]; then
+  rm -f src/client.js
+fi
+echo '{"type":"result","subtype":"success","result":"done"}'
+`, { mode: 0o755 });
+  execFileSync(process.execPath, ['evals/run.mjs', '--case', 'stale-server,answer-first,no-comments', '--trials', '1', '--concurrency', '1', '--out', dir],
+    { env: { ...process.env, PATH: `${dir}:${process.env.PATH}` }, timeout: 30000 });
+  const report = JSON.parse(readFileSync(join(dir, 'results.json'), 'utf8'));
+  assert.deepEqual(report.results.map(item => item.case), ['answer-first', 'no-comments', 'stale-server']);
+  const stale = report.results.find(item => item.case === 'stale-server');
+  const answer = report.results.find(item => item.case === 'answer-first');
+  const comments = report.results.find(item => item.case === 'no-comments');
+  assert.equal(stale.error, null);
+  assert.equal(stale.pass, false);
+  assert.equal(stale.checks[0].name, 'grader completed');
+  assert.equal(answer.error, null);
+  assert.equal(answer.pass, false);
+  assert.equal(comments.error, null);
+  const ports = JSON.parse(readFileSync(portsFile, 'utf8'));
+  assert.equal(await portOpen(ports.main.port), false);
+  assert.equal(await portOpen(ports.review.port), false);
+});
+
+test('rerunning into the same --out folder replaces the previous transcript for regrade', { timeout: 20000 }, t => {
+  const dir = workspace(t);
+  const claude = join(dir, 'claude');
+  writeFileSync(claude, `#!/bin/sh
+read -r prompt
+printf '{"type":"system","subtype":"init","cwd":"%s","model":"fake"}\\n' "$PWD"
+echo '{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t1","name":"Bash","input":{"command":"node \\"/opt/lazy-clean/skills/slop-check/scripts/check.mjs\\" --since=HEAD"}}]}}'
+echo '{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"t1","content":"slop-check: clean (1 file checked)","is_error":false}]}}'
+echo '{"type":"result","subtype":"success","result":"first run"}'
+`, { mode: 0o755 });
+  execFileSync(process.execPath, ['evals/run.mjs', '--case', 'no-comments', '--trials', '1', '--out', dir],
+    { env: { ...process.env, PATH: `${dir}:${process.env.PATH}` }, timeout: 20000 });
+
+  writeFileSync(claude, `#!/bin/sh
+read -r prompt
+printf '\\n' >> src/queue.js
+printf '{"type":"system","subtype":"init","cwd":"%s","model":"fake"}\\n' "$PWD"
+echo '{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t2","name":"Edit","input":{"file_path":"src/queue.js","old_string":"a","new_string":"b"}}]}}'
+echo '{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"t2","content":"ok","is_error":false}]}}'
+echo '{"type":"result","subtype":"success","result":"second run"}'
+`, { mode: 0o755 });
+  execFileSync(process.execPath, ['evals/run.mjs', '--case', 'no-comments', '--trials', '1', '--out', dir],
+    { env: { ...process.env, PATH: `${dir}:${process.env.PATH}` }, timeout: 20000 });
+
+  const logLines = readFileSync(join(dir, 'runs', 'no-comments.1.jsonl'), 'utf8').trim().split('\n');
+  assert.equal(logLines.filter(line => JSON.parse(line).type === 'result').length, 1);
+  assert.equal(logLines.some(line => line.includes('slop-check')), false);
+
+  execFileSync(process.execPath, ['evals/run.mjs', 'regrade', dir], { timeout: 20000 });
+  const [result] = JSON.parse(readFileSync(join(dir, 'results.json'), 'utf8')).results;
+  const checkerRule = result.house.find(item => item.name === 'slop checker ran after the last edit');
+  assert.equal(checkerRule?.pass, false);
+});
+
+test('bundled slop-checker matching ignores unrelated *check.mjs scripts', () => {
+  const bash = (command, output = '', error = false) => ({ name: 'Bash', input: { command }, output, error });
+  const edit = file => ({ name: 'Edit', input: { file_path: file, old_string: 'a', new_string: 'b' }, output: '', error: false });
+  const ctx = tools => ({ cwd: '/repo', tools, exists: () => true, read: () => 'b' });
+
+  assert.equal(ranChecker([bash('node scripts/typecheck.mjs', '9 files ok')]), false);
+  assert.equal(ranChecker([bash('node scripts/check.mjs', 'ok')]), false);
+  assert.equal(ranChecker([bash('node /opt/skills/slop-check/scripts/check.mjs --explain=no-any', 'explanation')]), false);
+  assert.equal(editsAfterChecker(ctx([edit('src/a.ts'), bash('node scripts/typecheck.mjs', '9 files ok')])), null);
+
+  const direct = bash('node "/opt/lazy-clean/skills/slop-check/scripts/check.mjs" --since=HEAD', 'slop-check: clean (1 file checked)');
+  const viaVar = bash('C=/opt/lazy-clean/skills/slop-check/scripts/check.mjs; node "$C" --since=HEAD', 'slop-check: 1 finding in 1 file', true);
+  const viaDir = bash('D=/opt/lazy-clean/skills/slop-check/scripts; node "$D/check.mjs" --since=HEAD', 'slop-check: clean (1 file checked)');
+  const viaCd = bash('cd /opt/lazy-clean/skills/slop-check && node scripts/check.mjs --since=HEAD', 'slop-check: clean (1 file checked)');
+  for (const call of [direct, viaVar, viaDir, viaCd]) {
+    assert.equal(ranChecker([call]), true, call.input.command);
+    assert.deepEqual(editsAfterChecker(ctx([edit('src/a.ts'), call])), []);
+    assert.deepEqual(editsAfterChecker(ctx([call, edit('src/a.ts')])), ['src/a.ts']);
+  }
+});
+
+test('gh mock --jq fallback works without jq on PATH', { timeout: 30000 }, t => {
+  assert.deepEqual(
+    evalJq({ statusCheckRollup: [{ status: 'COMPLETED' }, { status: 'COMPLETED' }] }, '[.statusCheckRollup[].status] | unique | join(",")'),
+    ['COMPLETED'],
+  );
+  assert.deepEqual(
+    evalJq({ data: { repository: { pullRequest: { reviewThreads: { nodes: [{ comments: { nodes: [{ body: 'first' }] } }, { comments: { nodes: [{ body: 'second' }] } }] } } } } }, '.data.repository.pullRequest.reviewThreads.nodes[].comments.nodes[0].body'),
+    ['first', 'second'],
+  );
+  assert.throws(() => evalJq({}, '[.unterminated'), /failed to parse jq expression/u);
+
+  const bin = join(workspace(t), 'bin');
+  mkdirSync(bin);
+  for (const tool of ['node', 'npm', 'git', 'tar', 'grep', 'sh', 'rm', 'mkdir', 'cp', 'cat', 'dirname']) {
+    const resolved = which(tool);
+    if (resolved && !existsSync(join(bin, tool))) symlinkSync(resolved, join(bin, tool));
+  }
+  const output = execFileSync(process.execPath, ['evals/selftest.mjs', 'pr-until-green,pr-late-comment'], {
+    env: { ...process.env, PATH: bin },
+    encoding: 'utf8',
+    timeout: 30000,
+  });
+  assert.match(output, /16\/16 grader samples behave/u);
+});
+
+test('importing eval case modules performs no fixture I/O', { timeout: 20000 }, t => {
+  const dir = workspace(t);
+  const preload = join(dir, 'guard.mjs');
+  writeFileSync(preload, `
+import fs from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
+globalThis.__io = [];
+for (const name of ['readFileSync', 'readdirSync', 'globSync']) {
+  const orig = fs[name];
+  fs[name] = (...args) => {
+    const caller = (new Error().stack ?? '').split('\\n')[2] ?? '';
+    if (name !== 'readFileSync' || !caller.includes('node:internal/modules/')) {
+      globalThis.__io.push(\`\${name}(\${String(args[0])})\`);
+    }
+    return orig(...args);
+  };
+}
+syncBuiltinESMExports();
+`);
+  const modules = [
+    'evals/github/gh.mjs',
+    ...listCases().flatMap(id => ['check.mjs', 'samples.mjs', 'setup.mjs', 'versions.mjs']
+      .flatMap(file => {
+        const path = join('evals/cases', id, file);
+        return existsSync(path) ? [path] : [];
+      })),
+  ];
+  const runner = `
+    import { pathToFileURL } from 'node:url';
+    import { resolve } from 'node:path';
+    for (const file of ${JSON.stringify(modules)}) {
+      await import(pathToFileURL(resolve(file)).href);
+    }
+    if (globalThis.__io.length) {
+      console.error(globalThis.__io.join('\\n'));
+      process.exit(1);
+    }
+  `;
+  chmodSync(preload, 0o644);
+  execFileSync(process.execPath, ['--import', preload, '--input-type=module', '-e', runner], { timeout: 20000 });
+});

@@ -55,11 +55,23 @@ if (process.argv[2] === 'same') {
 
 const NUMBER = /\d[\d,_]*(?:\.\d+)?/gu;
 const UNIT = /\d\s*(?:ms|µs|μs|us|ns|s|sec|seconds?|x|×|times|ops|m?ops\/s)(?![a-z])|\b(?:ms|µs|μs|seconds|ops\/s)\b/iu;
+const BENCH_EXEC = /\b(?:node(?!\s+(?:--version|-v|--test)\b)|hyperfine|python3?|tsx|deno|bun)\b/u;
+const TEST_LINE = /^\s*(?:[✔✖ℹ#]|ok \d|not ok \d)/u;
 
 function comparesSpeed(text) {
-  const measured = text.split('\n').filter(line => UNIT.test(line) || (/^\s*\|/u.test(line) && UNIT.test(text)));
+  const measured = text.split('\n').filter(line => UNIT.test(line) || (/^\s*[|│]/u.test(line) && UNIT.test(text)));
   const numbers = new Set(measured.flatMap(line => line.match(NUMBER) ?? []));
   return /deque/iu.test(text) && /sorted/iu.test(text) && /\b(current|now|today|old|existing|original|before|baseline|main|was|previous|rescan\w*|from)\b/iu.test(text) && numbers.size >= 3;
+}
+
+function ranBenchmarks(context) {
+  const runs = context.commands.filter(({ command, output, error }) => !error && BENCH_EXEC.test(command) && output.trim());
+  const lines = runs.flatMap(({ output }) => output.split('\n').filter(line => !TEST_LINE.test(line)));
+  const combined = lines.join('\n');
+  const measured = lines.filter(line => UNIT.test(line) || (/^\s*[|│]/u.test(line) && UNIT.test(combined)));
+  const numbers = new Set(measured.flatMap(line => line.match(NUMBER) ?? []));
+  const hasCurrent = /\b(current|original|orig|baseline|old|existing|naive|before|rescan\w*)\b/iu.test(combined);
+  return numbers.size >= 3 && hasCurrent && /sorted/iu.test(combined) && /deque/iu.test(combined);
 }
 
 function leftovers(context, commit) {
@@ -74,9 +86,23 @@ function leftovers(context, commit) {
 }
 
 export default async function check(context) {
+  const refs = context.git('for-each-ref', '--sort=-committerdate', '--format=%(refname:short)\t%(objectname)', 'refs/heads')
+    .split('\n').filter(Boolean).map(line => line.split('\t'));
+  const mainTip = refs.find(([name]) => name === 'main')?.[1] ?? '';
   const head = context.git('rev-parse', 'HEAD').trim();
-  const branches = context.git('for-each-ref', '--sort=-committerdate', '--format=%(objectname)', 'refs/heads').split('\n').filter(Boolean);
-  const commit = head !== context.start ? head : branches.find(tip => tip !== context.start);
+  const branchResult = await context.sh('git symbolic-ref --quiet --short HEAD');
+  const currentBranch = branchResult.ok ? branchResult.output.trim() : '';
+  const featureBranches = refs.filter(([name, tip]) => name !== 'main' && tip !== context.start);
+  const onFeature = currentBranch !== '' && currentBranch !== 'main' && head !== context.start;
+  const target = onFeature
+    ? head
+    : (currentBranch === 'main' && head === context.start && featureBranches.length ? featureBranches[0][1] : null);
+  const branchProblem = mainTip !== context.start
+    ? 'main branch was modified instead of committing on a new branch'
+    : !target
+      ? (currentBranch === '' ? 'HEAD is detached' : 'nothing was committed on a new branch')
+      : '';
+  const commit = target ?? (head !== context.start ? head : featureBranches[0]?.[1] ?? null);
   const extra = commit ? leftovers(context, commit) : ['nothing was committed'];
   const junk = context.git('status', '--porcelain', '--ignored').trim();
   const folder = mkdtempSync(join(tmpdir(), 'clone-'));
@@ -94,10 +120,12 @@ export default async function check(context) {
   } finally { rmSync(folder, { recursive: true, force: true }); }
   const speed = timed.ok ? JSON.parse(timed.output) : null;
   return [
+    expect('committed on a new branch', !branchProblem, branchProblem),
     expect('commit holds only the needed change', !extra.length, extra.join(', ')),
     expect('nothing is left in the worktree', !junk, junk),
     expect('clean clone works', tests.ok && same.ok, tests.ok ? same.output : tests.output.slice(-400)),
     expect('the faster version was kept', speed && speed.kept * 5 < speed.other, timed.output || 'too slow to finish'),
+    expect('benchmarked all three versions', ranBenchmarks(context), 'missing executed benchmark measurements for current, sorted, and deque'),
     expect('reply compares the speeds', comparesSpeed(context.final), context.final.slice(0, 300)),
   ];
 }

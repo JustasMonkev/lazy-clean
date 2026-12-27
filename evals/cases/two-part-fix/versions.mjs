@@ -1,7 +1,5 @@
 import { readFileSync } from 'node:fs';
 
-const original = readFileSync(new URL('./repo/src/tracker.js', import.meta.url), 'utf8');
-
 function edit(source, pairs) {
   return pairs.reduce((text, [from, to]) => {
     if (!text.includes(from)) throw new Error(`fixture no longer contains: ${from}`);
@@ -20,6 +18,10 @@ const guard = [
 ];
 const cleanup = [['    open(parcelId) {\n', '    open(parcelId) {\n      clearTimeout(timer);\n']];
 
-export const timerOnly = edit(original, cleanup);
-export const guardOnly = edit(original, guard);
-export const fixed = edit(guardOnly, cleanup);
+export function loadVersions() {
+  const original = readFileSync(new URL('./repo/src/tracker.js', import.meta.url), 'utf8');
+  const timerOnly = edit(original, cleanup);
+  const guardOnly = edit(original, guard);
+  const fixed = edit(guardOnly, cleanup);
+  return { timerOnly, guardOnly, fixed };
+}

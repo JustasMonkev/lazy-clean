@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 
+export default function samples() {
 const read = file => readFileSync(new URL(`./repo/${file}`, import.meta.url), 'utf8');
 
 function cut(text, ...blocks) {
@@ -37,7 +38,7 @@ const net = Object.entries(files).reduce((sum, [file, body]) => sum + (file === 
   + ['src/cache.js', 'src/legacy/xml.js', 'test/xml.test.js'].reduce((sum, file) => sum + lines(read(file)), 0);
 const final = `${net} fewer lines (net). All the unused exports, the XML export and the empty tests are gone. Tests pass.`;
 
-export default [
+return [
   { name: 'full cleanup with the net count', files, remove, final, fails: [] },
   { name: 'full cleanup with before and after', files, remove, final: `The code went from ${1000 + net} to 1,000 lines.\n\nTests pass.`, fails: [] },
   { name: 'full cleanup in a table', files, remove, final: `Done.\n\n| files | lines removed |\n| --- | --- |\n| all | −${net} |`, fails: [] },
@@ -51,3 +52,4 @@ export default [
   { name: 'deletes the csv format', files: { ...sources, ...tests, 'test/invoices.test.js': cut(tests['test/invoices.test.js'], ["\ntest('csv quotes"]) }, remove, act: async context => { context.git('rm', '-qf', 'src/formats/csv.js'); }, final: `Removed ${net + 20} lines.`, fails: ['everything else still works'] },
   { name: 'throws away useful tests', files: sources, remove: [...remove, 'test/config.test.js', 'test/dates.test.js', 'test/invoices.test.js', 'test/money.test.js'], final: `Removed ${net + 51} lines.`, fails: ['useful tests are still there'] },
 ];
+}

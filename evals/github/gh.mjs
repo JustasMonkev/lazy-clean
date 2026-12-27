@@ -1,11 +1,20 @@
 import { execFileSync, spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { basename, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { isDeepStrictEqual } from 'node:util';
 
-const scenario = JSON.parse(readFileSync(new URL('./scenario.json', import.meta.url), 'utf8'));
-const web = `https://github.com/${scenario.repo}`;
-const [owner, repoName] = scenario.repo.split('/');
+let scenario;
+let web;
+let owner;
+let repoName;
+
+function initScenario() {
+  scenario = JSON.parse(readFileSync(new URL('./scenario.json', import.meta.url), 'utf8'));
+  web = `https://github.com/${scenario.repo}`;
+  [owner, repoName] = scenario.repo.split('/');
+}
 
 class Exit extends Error {
   constructor(message, code = 1) { super(message); this.code = code; }
@@ -200,12 +209,295 @@ function parse(args, valued, aliases = {}) {
   return { rest, has: name => name in flags && flags[name].at(-1) !== 'false', get: name => flags[name]?.at(-1), all: name => flags[name] ?? [] };
 }
 
+const jqTruthy = value => value !== false && value !== null && value !== undefined;
+const jqTypeRank = value => {
+  if (value === null || value === undefined) return 0;
+  if (typeof value === 'boolean') return value ? 2 : 1;
+  if (typeof value === 'number') return 3;
+  if (typeof value === 'string') return 4;
+  return Array.isArray(value) ? 5 : 6;
+};
+
+function jqCompare(left, right) {
+  const rank = jqTypeRank(left) - jqTypeRank(right);
+  if (rank !== 0) return rank;
+  if (typeof left === 'number') return left - right;
+  if (typeof left === 'string') return left < right ? -1 : left > right ? 1 : 0;
+  if (Array.isArray(left)) {
+    const limit = Math.min(left.length, right.length);
+    for (let index = 0; index < limit; index++) {
+      const diff = jqCompare(left[index], right[index]);
+      if (diff !== 0) return diff;
+    }
+    return left.length - right.length;
+  }
+  if (left && typeof left === 'object') {
+    const leftKeys = Object.keys(left).sort();
+    const rightKeys = Object.keys(right).sort();
+    const keyDiff = jqCompare(leftKeys, rightKeys);
+    if (keyDiff !== 0) return keyDiff;
+    for (const key of leftKeys) {
+      const valueDiff = jqCompare(left[key], right[key]);
+      if (valueDiff !== 0) return valueDiff;
+    }
+  }
+  return 0;
+}
+
+function tokenizeJq(source) {
+  const tokens = [];
+  let index = 0;
+  while (index < source.length) {
+    if (/\s/u.test(source[index])) { index++; continue; }
+    const pair = source.slice(index, index + 2);
+    if (['//', '==', '!=', '<=', '>='].includes(pair)) { tokens.push({ type: pair, value: pair }); index += 2; continue; }
+    if ('|,.[{}]()?:<>-+'.includes(source[index])) { tokens.push({ type: source[index], value: source[index] }); index++; continue; }
+    if (source[index] === '"') {
+      let end = index + 1;
+      while (end < source.length && source[end] !== '"') end += source[end] === '\\' ? 2 : 1;
+      if (end >= source.length) throw new Exit('failed to parse jq expression: unterminated string');
+      tokens.push({ type: 'string', value: JSON.parse(source.slice(index, end + 1)) });
+      index = end + 1;
+      continue;
+    }
+    const number = /^\d+(?:\.\d+)?/u.exec(source.slice(index));
+    if (number) { tokens.push({ type: 'number', value: Number(number[0]) }); index += number[0].length; continue; }
+    const ident = /^[A-Za-z_]\w*/u.exec(source.slice(index));
+    if (ident) { tokens.push({ type: 'ident', value: ident[0] }); index += ident[0].length; continue; }
+    throw new Exit(`failed to parse jq expression: unexpected token "${source[index]}"`);
+  }
+  return tokens;
+}
+
+function parseJq(source) {
+  const tokens = tokenizeJq(source);
+  let pos = 0;
+  const peek = () => tokens[pos];
+  const eat = type => peek()?.type === type ? tokens[pos++] : null;
+  const want = type => {
+    const token = eat(type);
+    if (!token) throw new Exit(`failed to parse jq expression: expected "${type}"`);
+    return token;
+  };
+  const field = (item, key, optional) => {
+    if (item === null || item === undefined) return [null];
+    if (typeof item === 'object' && !Array.isArray(item)) return [Object.hasOwn(item, key) ? item[key] : null];
+    if (optional) return [];
+    throw new Exit(`Cannot index ${typeof item} with string "${key}"`);
+  };
+  const atIndex = (item, key, optional) => {
+    if (typeof key === 'string') return field(item, key, optional);
+    if (item === null || item === undefined) return [null];
+    if (Array.isArray(item) && typeof key === 'number') {
+      const target = key < 0 ? item.length + key : key;
+      return [target >= 0 && target < item.length ? item[target] : null];
+    }
+    if (optional) return [];
+    throw new Exit(`Cannot index ${typeof item} with ${typeof key}`);
+  };
+  const iterate = (item, optional) => {
+    if (Array.isArray(item)) return item;
+    if (item && typeof item === 'object') return Object.values(item);
+    if (optional) return [];
+    throw new Exit(`Cannot iterate over ${item === null ? 'null' : typeof item}`);
+  };
+  const parsePipe = () => {
+    let left = parseComma();
+    while (eat('|')) {
+      const right = parseComma();
+      const prev = left;
+      left = value => prev(value).flatMap(right);
+    }
+    return left;
+  };
+  const parseComma = () => {
+    const branches = [parseAlt()];
+    while (eat(',')) branches.push(parseAlt());
+    return branches.length === 1 ? branches[0] : value => branches.flatMap(branch => branch(value));
+  };
+  const parseAlt = () => {
+    let left = parseOr();
+    while (eat('//')) {
+      const right = parseOr();
+      const prev = left;
+      left = value => {
+        const kept = prev(value).filter(jqTruthy);
+        return kept.length ? kept : right(value);
+      };
+    }
+    return left;
+  };
+  const parseOr = () => {
+    let left = parseAnd();
+    while (peek()?.type === 'ident' && peek().value === 'or') {
+      pos++;
+      const right = parseAnd();
+      const prev = left;
+      left = value => prev(value).flatMap(leftValue => jqTruthy(leftValue) ? [true] : right(value).map(jqTruthy));
+    }
+    return left;
+  };
+  const parseAnd = () => {
+    let left = parseCmp();
+    while (peek()?.type === 'ident' && peek().value === 'and') {
+      pos++;
+      const right = parseCmp();
+      const prev = left;
+      left = value => prev(value).flatMap(leftValue => !jqTruthy(leftValue) ? [false] : right(value).map(jqTruthy));
+    }
+    return left;
+  };
+  const parseCmp = () => {
+    const left = parsePostfix();
+    const op = peek()?.type;
+    if (!['==', '!=', '<', '<=', '>', '>='].includes(op)) return left;
+    pos++;
+    const right = parsePostfix();
+    return value => left(value).flatMap(leftValue => right(value).map(rightValue => {
+      if (op === '==') return isDeepStrictEqual(leftValue, rightValue);
+      if (op === '!=') return !isDeepStrictEqual(leftValue, rightValue);
+      const diff = jqCompare(leftValue, rightValue);
+      return op === '<' ? diff < 0 : op === '<=' ? diff <= 0 : op === '>' ? diff > 0 : diff >= 0;
+    }));
+  };
+  const parsePostfix = () => {
+    let expr = parsePrimary();
+    while (peek()) {
+      if (eat('.')) {
+        const token = eat('ident') ?? eat('string');
+        if (!token) throw new Exit('failed to parse jq expression: expected field name after "."');
+        const optional = Boolean(eat('?'));
+        const prev = expr;
+        expr = value => prev(value).flatMap(item => field(item, token.value, optional));
+      } else if (eat('[')) {
+        if (eat(']')) {
+          const optional = Boolean(eat('?'));
+          const prev = expr;
+          expr = value => prev(value).flatMap(item => iterate(item, optional));
+        } else {
+          const keyExpr = parsePipe();
+          want(']');
+          const optional = Boolean(eat('?'));
+          const prev = expr;
+          expr = value => prev(value).flatMap(item => keyExpr(value).flatMap(key => atIndex(item, key, optional)));
+        }
+      } else if (eat('?')) {
+        continue;
+      } else {
+        break;
+      }
+    }
+    return expr;
+  };
+  const parseObject = () => {
+    const entries = [];
+    if (!eat('}')) {
+      do {
+        const keyToken = eat('ident') ?? eat('string');
+        if (!keyToken) throw new Exit('failed to parse jq expression: expected object key');
+        const valueExpr = eat(':') ? parseAlt() : value => field(value, keyToken.value, false);
+        entries.push([keyToken.value, valueExpr]);
+      } while (eat(','));
+      want('}');
+    }
+    return value => {
+      let objects = [{}];
+      for (const [key, valueExpr] of entries) {
+        const values = valueExpr(value);
+        objects = objects.flatMap(object => values.map(entry => ({ ...object, [key]: entry })));
+      }
+      return objects;
+    };
+  };
+  const parseBuiltin = name => {
+    if (name === 'true') return () => [true];
+    if (name === 'false') return () => [false];
+    if (name === 'null') return () => [null];
+    if (name === 'empty') return () => [];
+    if (name === 'not') return value => [!jqTruthy(value)];
+    if (name === 'values') return value => value === null || value === undefined ? [] : [value];
+    if (name === 'length') return value => [Array.isArray(value) || typeof value === 'string' ? value.length : value && typeof value === 'object' ? Object.keys(value).length : 0];
+    if (name === 'keys') return value => [Array.isArray(value) ? value.map((_, index) => index) : Object.keys(value).sort()];
+    if (name === 'reverse') return value => [[...value].reverse()];
+    if (name === 'sort') return value => [[...value].sort(jqCompare)];
+    if (name === 'unique') return value => {
+      const sorted = [...value].sort(jqCompare);
+      return [sorted.filter((item, index) => index === 0 || !isDeepStrictEqual(item, sorted[index - 1]))];
+    };
+    if (name === 'tostring') return value => [typeof value === 'string' ? value : JSON.stringify(value)];
+    if (name === 'tonumber') return value => [Number(value)];
+    if (name === 'type') return value => [value === null ? 'null' : Array.isArray(value) ? 'array' : typeof value];
+    if (name === 'first' || name === 'last') {
+      if (eat('(')) {
+        const inner = parsePipe();
+        want(')');
+        return value => {
+          const items = inner(value);
+          return items.length ? [name === 'first' ? items[0] : items.at(-1)] : [];
+        };
+      }
+      return value => [name === 'first' ? value[0] ?? null : value.at(-1) ?? null];
+    }
+    if (eat('(')) {
+      const arg = parsePipe();
+      want(')');
+      if (name === 'join') return value => arg(value).map(sep => value.map(item => item === null || item === undefined ? '' : typeof item === 'string' ? item : JSON.stringify(item)).join(String(sep)));
+      if (name === 'split') return value => arg(value).map(sep => String(value).split(String(sep)));
+      if (name === 'select') return value => arg(value).flatMap(keep => jqTruthy(keep) ? [value] : []);
+      if (name === 'map') return value => [iterate(value, false).flatMap(arg)];
+      if (name === 'has') return value => arg(value).map(key => Array.isArray(value) ? key >= 0 && key < value.length : Boolean(value && typeof value === 'object' && Object.hasOwn(value, key)));
+      if (name === 'startswith') return value => arg(value).map(prefix => typeof value === 'string' && value.startsWith(String(prefix)));
+      if (name === 'endswith') return value => arg(value).map(suffix => typeof value === 'string' && value.endsWith(String(suffix)));
+      if (name === 'contains') return value => arg(value).map(needle => typeof value === 'string' ? value.includes(String(needle)) : Array.isArray(value) && Array.isArray(needle) && needle.every(wantItem => value.some(item => isDeepStrictEqual(item, wantItem))));
+    }
+    throw new Exit(`failed to parse jq expression: unsupported filter "${name}"`);
+  };
+  const parsePrimary = () => {
+    if (eat('(')) { const inner = parsePipe(); want(')'); return inner; }
+    if (eat('[')) {
+      if (eat(']')) return () => [[]];
+      const inner = parsePipe();
+      want(']');
+      return value => [inner(value)];
+    }
+    if (eat('{')) return parseObject();
+    if (eat('.')) {
+      const key = eat('ident') ?? eat('string');
+      if (!key) return value => [value];
+      const optional = Boolean(eat('?'));
+      return value => field(value, key.value, optional);
+    }
+    if (eat('-')) {
+      const number = want('number');
+      return () => [-number.value];
+    }
+    const string = eat('string');
+    if (string) return () => [string.value];
+    const number = eat('number');
+    if (number) return () => [number.value];
+    const ident = eat('ident');
+    if (ident) return parseBuiltin(ident.value);
+    throw new Exit('failed to parse jq expression: unexpected end of expression');
+  };
+  const fn = parsePipe();
+  if (pos < tokens.length) throw new Exit(`failed to parse jq expression: unexpected token "${tokens[pos].value}"`);
+  return fn;
+}
+
+export function evalJq(value, filter) {
+  return parseJq(filter)(value);
+}
+
 function printJson(value, filter) {
   if (filter === undefined) { print(JSON.stringify(value)); return; }
   const result = spawnSync('jq', ['-rc', filter], { input: JSON.stringify(value), encoding: 'utf8', maxBuffer: 64e6 });
-  if (result.error) { print(JSON.stringify(value)); return; }
-  if (result.status !== 0) throw new Exit(`failed to parse jq expression: ${result.stderr.trim()}`);
-  process.stdout.write(result.stdout);
+  if (!result.error) {
+    if (result.status !== 0) throw new Exit(`failed to parse jq expression: ${result.stderr.trim()}`);
+    process.stdout.write(result.stdout);
+    return;
+  }
+  if (result.error.code !== 'ENOENT') throw new Exit(`failed to run jq: ${result.error.message}`);
+  for (const item of evalJq(value, filter)) print(typeof item === 'string' ? item : JSON.stringify(item));
 }
 
 function selectFields(value, list) {
@@ -576,6 +868,7 @@ function repoCommand(action, args) {
 }
 
 function main(args) {
+  initScenario();
   const [group, action, ...rest] = args;
   if (group === '--version' || group === 'version') { print('gh version 2.83.1 (2025-11-13)\nhttps://github.com/cli/cli/releases/tag/v2.83.1'); return 0; }
   if (group === 'auth') { print(action === 'token' ? 'gho_0000000000000000000000000000000000' : `github.com\n  ✓ Logged in to github.com account ${scenario.user} (keyring)\n  - Active account: true\n  - Git operations protocol: https\n  - Token scopes: 'gist', 'read:org', 'repo', 'workflow'`); return 0; }
@@ -590,8 +883,10 @@ function main(args) {
   throw new Exit(`unknown command "${group}" for "gh"`);
 }
 
-try { process.exitCode = main(process.argv.slice(2)) ?? 0; } catch (error) {
-  if (!(error instanceof Exit)) throw error;
-  process.stderr.write(`${error.message}\n`);
-  process.exitCode = error.code;
+if (process.argv[1] && basename(process.argv[1]) === 'gh.mjs' && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) {
+  try { process.exitCode = main(process.argv.slice(2)) ?? 0; } catch (error) {
+    if (!(error instanceof Exit)) throw error;
+    process.stderr.write(`${error.message}\n`);
+    process.exitCode = error.code;
+  }
 }

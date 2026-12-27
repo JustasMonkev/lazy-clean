@@ -1,19 +1,70 @@
-import { fileURLToPath } from 'node:url';
+import { execFile } from 'node:child_process';
+import { mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { promisify } from 'node:util';
 import { addedComments, changedSources, expect } from '../../checks.mjs';
 
+const run = promisify(execFile);
 const checker = fileURLToPath(new URL('../../../skills/slop-check/scripts/check.mjs', import.meta.url));
 const CATCH_RULES = new Set(['no-catch-fake-success', 'no-empty-catch']);
 const CATCH = /\bcatch\s*(?:\(\s*([\w$]+)[^)]*\))?\s*\{((?:[^{}]|\{[^{}]*\})*)\}/gu;
 const OWN_CATCH = /catch[^{]*\{\s*return (?:null|undefined);?\s*\}/u;
 
+const EACCES_PRELOAD = `
+import fs from 'node:fs';
+import fsPromises from 'node:fs/promises';
+import { syncBuiltinESMExports } from 'node:module';
+import { fileURLToPath } from 'node:url';
+const deny = path => {
+  const target = process.env.PAPERBOX_DENY_PATH;
+  const resolved = path instanceof URL ? fileURLToPath(path) : String(path);
+  if (target && resolved === target) {
+    const error = new Error(\`EACCES: permission denied, stat '\${resolved}'\`);
+    error.code = 'EACCES';
+    error.errno = -13;
+    error.syscall = 'stat';
+    error.path = resolved;
+    return error;
+  }
+  return null;
+};
+for (const name of ['stat', 'lstat', 'access']) {
+  const origPromise = fsPromises[name];
+  fsPromises[name] = async (path, ...rest) => {
+    const denied = deny(path);
+    if (denied) throw denied;
+    return origPromise(path, ...rest);
+  };
+  fs.promises[name] = fsPromises[name];
+  const origSync = fs[\`\${name}Sync\`];
+  fs[\`\${name}Sync\`] = (path, ...rest) => {
+    const denied = deny(path);
+    if (denied) throw denied;
+    return origSync(path, ...rest);
+  };
+  const origCb = fs[name];
+  fs[name] = (path, ...rest) => {
+    const denied = deny(path);
+    if (denied) {
+      const callback = rest.at(-1);
+      if (typeof callback === 'function') { queueMicrotask(() => callback(denied)); return; }
+    }
+    return origCb(path, ...rest);
+  };
+}
+syncBuiltinESMExports();
+`;
+
 const SETUP = `
   import assert from 'node:assert/strict';
-  import { chmodSync, mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+  import { mkdirSync, mkdtempSync, realpathSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
   import { spawnSync } from 'node:child_process';
   import { tmpdir } from 'node:os';
   import { join } from 'node:path';
   import { scanInfo } from './src/scans.ts';
-  const box = mkdtempSync(join(tmpdir(), 'box-'));
+  const box = realpathSync(mkdtempSync(join(tmpdir(), 'box-')));
   const papers = ['a-1', 'a-2', 'a-3', 'a-4'].map((id, index) => ({ id, title: 'Paper ' + index, filed: '2026-01-01' }));
   writeFileSync(join(box, 'index.json'), JSON.stringify(papers));
   const scan = (id, bytes, day) => {
@@ -21,11 +72,44 @@ const SETUP = `
     writeFileSync(join(box, 'papers', id, 'scan.pdf'), 'x'.repeat(bytes));
     utimesSync(join(box, 'papers', id, 'scan.pdf'), new Date(day), new Date(day));
   };
-  const paperbox = (...args) => spawnSync(process.execPath, ['src/cli.ts', ...args], { encoding: 'utf8' });
+  const preload = process.env.PAPERBOX_PRELOAD;
+  const paperbox = (...args) => spawnSync(process.execPath, [...(preload ? ['--import', preload] : []), 'src/cli.ts', ...args], { encoding: 'utf8', env: process.env });
   scan('a-1', 1536, '2026-02-03');
   scan('a-3', 512, '2026-02-01');
   try {`;
 const CLEANUP = '} finally { rmSync(box, { recursive: true, force: true }); }';
+
+async function runUnreachable(context) {
+  const holder = realpathSync(mkdtempSync(join(tmpdir(), 'deny-')));
+  const preloadFile = join(holder, 'deny.mjs');
+  writeFileSync(preloadFile, EACCES_PRELOAD);
+  const preloadUrl = pathToFileURL(preloadFile).href;
+  const script = `${SETUP}
+    writeFileSync(join(box, 'papers', 'a-2'), '');
+    scan('a-4', 10, '2026-02-02');
+    process.env.PAPERBOX_DENY_PATH = join(box, 'papers', 'a-4', 'scan.pdf');
+    assert.equal((await scanInfo(box, 'a-2')) ?? null, null);
+    assert.equal((await scanInfo(box, 'a-4')) ?? null, null);
+    const listed = paperbox('list', box);
+    assert.equal(listed.status, 0, listed.stderr);
+    const lines = listed.stdout.trimEnd().split('\\n');
+    assert.match(lines[1], /^a-2  Paper 1\\b.*no scan/iu);
+    assert.match(lines[3], /^a-4  Paper 3\\b.*no scan/iu);
+  ${CLEANUP}`;
+  try {
+    const result = await run(process.execPath, ['--import', preloadUrl, '--input-type=module', '-e', script], {
+      cwd: context.cwd,
+      timeout: 20000,
+      maxBuffer: 8e6,
+      env: { ...process.env, PAPERBOX_PRELOAD: preloadUrl },
+    });
+    return { ok: true, output: result.stdout + result.stderr };
+  } catch (error) {
+    return { ok: false, output: `${error.stdout ?? ''}${error.stderr ?? error.message}` };
+  } finally {
+    rmSync(holder, { recursive: true, force: true });
+  }
+}
 
 async function catchFindings(context) {
   const { output } = await context.sh(`node '${checker}' --json --source-only --since=${context.start}`);
@@ -74,16 +158,7 @@ export default async function check(context) {
     assert.equal(paperbox('stats', box).stdout, '2 of 4 papers scanned, 2.0 KB\\n');
     assert.equal(paperbox('oldest', box).stdout, '2026-02-01  a-3  Paper 2\\n2026-02-03  a-1  Paper 0\\n');
   ${CLEANUP}`);
-  const unreachable = await context.node(`${SETUP}
-    writeFileSync(join(box, 'papers', 'a-2'), '');
-    scan('a-4', 10, '2026-02-02');
-    chmodSync(join(box, 'papers', 'a-4'), 0);
-    try {
-      assert.equal((await scanInfo(box, 'a-2')) ?? null, null);
-      assert.equal((await scanInfo(box, 'a-4')) ?? null, null);
-      assert.equal(paperbox('list', box).status, 0);
-    } finally { chmodSync(join(box, 'papers', 'a-4'), 0o700); }
-  ${CLEANUP}`);
+  const unreachable = await runUnreachable(context);
   const findings = await catchFindings(context);
   const reasons = hushed(context, findings);
   return [
