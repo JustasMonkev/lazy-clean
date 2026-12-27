@@ -21,7 +21,7 @@ const SHELL_LEADERS = new Set(['then', 'else', 'elif', 'do', '!', 'command', 'en
 const RESTORE_VALUED = new Set(['-s', '--source', '--conflict']);
 const CHECKOUT_VALUED = new Set(['-b', '-B', '--orphan', '--conflict', '-U', '--unified']);
 const GIT_GLOBAL_VALUED = new Set(['-C', '-c', '--git-dir', '--work-tree', '--namespace', '--config-env']);
-const STASH_NO_RESTORE = new Set(['list', 'show', 'drop', 'clear', 'branch', 'create', 'store']);
+const STASH_PUSH_VALUED = new Set(['-m', '--message', '--pathspec-from-file']);
 const DIRECT_CHECKER = /\bnode\b[^\n;|&]*slop-check[/\\]scripts[/\\]check\.mjs(?![\w.])[^\n;|&]*/gu;
 const RELATIVE_CHECKER = /\bnode\b[^\n;|&]*(?:^|[\s"'/\\])check\.mjs(?![\w.])[^\n;|&]*/gu;
 const CHECKER_VAR = /\b([A-Za-z_]\w*)=[^\n;|&]*slop-check[/\\]scripts[/\\]check\.mjs[^\n;|&]*/gu;
@@ -119,18 +119,131 @@ function gitRestoredTargets(context, segment, dir) {
     }
     return toTargets(paths);
   }
-  if (sub === 'stash') {
-    const first = args.find(arg => !arg.startsWith('-'));
-    if (first && STASH_NO_RESTORE.has(first)) return { targets: [], all: false };
-    const dash = args.indexOf('--');
-    if (dash !== -1) return toTargets(args.slice(dash + 1));
-    return { targets: [], all: true };
-  }
   if (sub === 'apply' && args.some(arg => arg === '-R' || arg === '--reverse')) {
     const included = args.flatMap(arg => arg.startsWith('--include=') ? [arg.slice('--include='.length)] : []);
     return included.length ? toTargets(included) : { targets: [], all: true };
   }
   return { targets: [], all: false };
+}
+
+function parseGitStash(context, segment, dir) {
+  const allTokens = shellTokens(segment);
+  const gitIndex = allTokens.indexOf('git');
+  if (gitIndex === -1) return null;
+  const stop = allTokens.findIndex((token, pos) => pos > gitIndex && /^[|<>]|^\d+[<>]/u.test(token));
+  const tokens = stop === -1 ? allTokens : allTokens.slice(0, stop);
+  let gitDir = dir;
+  let index = gitIndex + 1;
+  while (index < tokens.length && tokens[index].startsWith('-')) {
+    if (tokens[index] === '-C' && tokens[index + 1]) gitDir = resolveDir(gitDir, tokens[index + 1]);
+    index += GIT_GLOBAL_VALUED.has(tokens[index]) ? 2 : 1;
+  }
+  if (tokens[index] !== 'stash') return null;
+  const args = tokens.slice(index + 1);
+  const firstPos = args.findIndex(arg => !arg.startsWith('-'));
+  const sub = firstPos === -1 ? 'push' : args[firstPos];
+  if (sub === 'list' || sub === 'show' || sub === 'branch' || sub === 'create' || sub === 'store') return null;
+  if (sub === 'clear') return { kind: 'clear' };
+  const parseRef = list => {
+    const ref = list.find(arg => !arg.startsWith('-'));
+    if (!ref) return 0;
+    const match = /^(?:stash@\{(\d+)\}|(\d+))$/u.exec(ref);
+    return match ? Number(match[1] ?? match[2]) : null;
+  };
+  if (sub === 'drop') return { kind: 'drop', index: parseRef(args.slice(firstPos + 1)) };
+  if (sub === 'pop' || sub === 'apply') return { kind: sub, index: parseRef(args.slice(firstPos + 1)) };
+  if (sub === 'save') return { kind: 'push', targets: [], all: true };
+  const pushArgs = sub === 'push' ? args.slice(firstPos + 1) : args;
+  const paths = [];
+  let afterDash = false;
+  for (let pos = 0; pos < pushArgs.length; pos++) {
+    const arg = pushArgs[pos];
+    if (!afterDash && arg === '--') { afterDash = true; continue; }
+    if (!afterDash && arg.startsWith('-')) {
+      if (STASH_PUSH_VALUED.has(arg)) pos++;
+      continue;
+    }
+    paths.push(arg);
+  }
+  if (!paths.length) return { kind: 'push', targets: [], all: true };
+  const targets = [];
+  let all = false;
+  for (const raw of paths) {
+    const normalized = repoPath(context, raw, gitDir);
+    if (normalized === '.') all = true;
+    else if (normalized) targets.push(normalized);
+  }
+  return { kind: 'push', targets, all };
+}
+
+function stashAppliedFiles(context, call) {
+  const fromOutput = [];
+  for (const [path] of (call.output ?? '').matchAll(new RegExp(CODE_PATH, 'gu'))) {
+    const file = repoPath(context, path);
+    if (file && CODE.test(file)) fromOutput.push(file);
+  }
+  if (fromOutput.length) return [...new Set(fromOutput)];
+  if (Array.isArray(context.changed)) {
+    const fromChanged = context.changed.filter(file => CODE.test(file));
+    if (fromChanged.length) return fromChanged;
+  }
+  return ['.'];
+}
+
+function stashTargetFiles(context, { targets, all }) {
+  if (all) {
+    const fromChanged = Array.isArray(context.changed) ? context.changed.filter(file => CODE.test(file)) : [];
+    return fromChanged.length ? fromChanged : ['.'];
+  }
+  const files = [];
+  for (const target of targets) {
+    if (CODE.test(target)) files.push(target);
+    else if (Array.isArray(context.changed)) {
+      const matched = context.changed.filter(file => CODE.test(file) && matchesTarget(file, target));
+      files.push(...(matched.length ? matched : [target]));
+    } else {
+      files.push(target);
+    }
+  }
+  return [...new Set(files)];
+}
+
+function applyGitStash(context, call, header, dir, writes, stashes, keepRestored) {
+  const op = parseGitStash(context, header, dir);
+  if (!op) return writes;
+  if (op.kind === 'clear') {
+    if (!call.error) stashes.list.length = 0;
+    return writes;
+  }
+  if (op.kind === 'drop') {
+    if (!call.error && op.index !== null && op.index < stashes.list.length) {
+      stashes.list.splice(stashes.list.length - 1 - op.index, 1);
+    }
+    return writes;
+  }
+  if (op.kind === 'push') {
+    if (/No local changes to save/iu.test(call.output ?? '')) return writes;
+    const matches = write => op.all || op.targets.some(target => matchesTarget(write.file, target));
+    const hasWrites = writes.some(write => write.kind !== 'stash' && matches(write));
+    const id = ++stashes.nextId;
+    if (!call.error) stashes.list.push({ id, clean: !hasWrites });
+    if (hasWrites) {
+      if (!keepRestored && !call.error) return writes.filter(write => !matches(write));
+      return writes;
+    }
+    const files = stashTargetFiles(context, op);
+    return [...writes, ...files.map(file => ({ kind: 'stash', stashId: id, file, call }))];
+  }
+  if (call.error && /No stash entries found/iu.test(call.output ?? '')) return writes;
+  const matchedPos = !call.error && op.index !== null && op.index < stashes.list.length
+    ? stashes.list.length - 1 - op.index
+    : -1;
+  const entry = matchedPos !== -1 ? stashes.list[matchedPos] : null;
+  if (entry && op.kind === 'pop') stashes.list.splice(matchedPos, 1);
+  if (entry?.clean) {
+    return keepRestored ? writes : writes.filter(write => write.stashId !== entry.id);
+  }
+  return [...writes, ...stashAppliedFiles(context, call).map(file => ({ kind: 'shell', file, call }))];
 }
 
 function backupKey(context, rawPath, dir = plain(context.cwd)) {
@@ -526,7 +639,7 @@ function resolveCopyTarget(context, from, dest, intoDir, dir) {
   return dest;
 }
 
-function applyCommandEntry(context, call, entry, writes, backups, dir, keepRestored) {
+function applyCommandEntry(context, call, entry, writes, backups, stashes, dir, keepRestored) {
   const { header, full } = entry;
   const allScriptWrites = [...full.matchAll(SCRIPT_WRITE)];
   const allScriptDeletes = [...full.matchAll(SCRIPT_DELETE)];
@@ -611,7 +724,7 @@ function applyCommandEntry(context, call, entry, writes, backups, dir, keepResto
   mutated.push(...gitRemovedTargets(context, header, dir));
   const gitRestored = gitRestoredTargets(context, header, dir);
   const targets = [...new Set([...restored, ...gitRestored.targets])];
-  let current = writes;
+  let current = applyGitStash(context, call, header, dir, writes, stashes, keepRestored);
   if (!keepRestored && !call.error && (gitRestored.all || targets.length)) {
     current = gitRestored.all ? [] : current.filter(write => !targets.some(target => matchesTarget(write.file, target)));
   }
@@ -619,7 +732,7 @@ function applyCommandEntry(context, call, entry, writes, backups, dir, keepResto
   return current;
 }
 
-function applyShellWrites(context, call, writes, backups, { initialState = null, keepRestored = false } = {}) {
+function applyShellWrites(context, call, writes, backups, stashes, { initialState = null, keepRestored = false } = {}) {
   const command = call.input.command ?? '';
   const root = plain(context.cwd);
   const state = initialState
@@ -633,7 +746,7 @@ function applyShellWrites(context, call, writes, backups, { initialState = null,
       subshells.push({ dir: state.dir, prevDir: state.prevDir, stack: [...state.stack] });
     }
     if (!applyDirChange(state, entry.header)) {
-      current = applyCommandEntry(context, call, entry, current, backups, state.dir, keepRestored);
+      current = applyCommandEntry(context, call, entry, current, backups, stashes, state.dir, keepRestored);
     }
     for (let count = 0; count < closes && subshells.length; count++) {
       Object.assign(state, subshells.pop());
@@ -645,6 +758,7 @@ function applyShellWrites(context, call, writes, backups, { initialState = null,
 export function codeWrites(context, tools, { initialState = null, keepRestored = false } = {}) {
   let writes = [];
   const backups = new Map();
+  const stashes = { nextId: 0, list: [] };
   for (let index = 0; index < tools.length; index++) {
     const call = tools[index];
     if (EDIT_TOOLS.has(call.name) && !call.error) {
@@ -654,7 +768,7 @@ export function codeWrites(context, tools, { initialState = null, keepRestored =
       if (file && CODE.test(file) && context.exists(file)) writes.push({ kind: 'edit', file, call });
     }
     if (call.name !== 'Bash') continue;
-    writes = applyShellWrites(context, call, writes, backups, { initialState: index === 0 ? initialState : null, keepRestored });
+    writes = applyShellWrites(context, call, writes, backups, stashes, { initialState: index === 0 ? initialState : null, keepRestored });
   }
   return writes;
 }

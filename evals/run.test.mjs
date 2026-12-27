@@ -251,6 +251,18 @@ EOF`)])), ['src/client.js']);
     try { fs.writeFileSync('src/a.ts', orig.replace('a', 'b')); } finally { fs.writeFileSync('src/a.ts', orig); }
   "`);
   assert.equal(codeWrites(ctx([]), [selfRestored, edit('src/b.ts')], { keepRestored: true })[0]?.call, selfRestored);
+
+  const ctxChanged = (tools, changed) => ({ cwd: '/repo', tools, changed, exists: () => true, read: () => 'b' });
+  assert.deepEqual(editsAfterChecker(ctxChanged([direct, bash('git stash pop -q')], ['src/a.js'])), ['src/a.js']);
+  assert.deepEqual(editsAfterChecker(ctx([direct, bash('git stash pop -q')])), ['.']);
+  assert.deepEqual(editsAfterChecker(ctx([direct, bash('git stash apply', 'modified:   src/a.js')])), ['src/a.js']);
+  assert.deepEqual(editsAfterChecker(ctx([direct, edit('src/a.ts'), bash('git stash push'), bash('git stash pop', 'modified:   src/a.ts')])), ['src/a.ts']);
+  assert.deepEqual(editsAfterChecker(ctxChanged([direct, bash('git stash push -q src && npm test; git stash pop -q')], ['src/a.js'])), []);
+  assert.deepEqual(editsAfterChecker(ctxChanged([direct, bash('git stash push -q src')], ['src/a.js'])), ['src/a.js']);
+  assert.deepEqual(editsAfterChecker(ctxChanged([direct, bash('git stash push -q src'), edit('src/b.ts'), bash('git stash pop -q')], ['src/a.js', 'src/b.ts'])), ['src/b.ts']);
+  assert.deepEqual(editsAfterChecker(ctxChanged([direct, bash('git stash push -q src'), bash('git stash pop -q stash@{1}')], ['src/a.js'])), ['src/a.js']);
+  assert.deepEqual(editsAfterChecker(ctx([direct, bash('git stash pop', 'No stash entries found.', true)])), []);
+  assert.deepEqual(editsAfterChecker(ctx([direct, bash('git stash list')])), []);
 });
 
 test('gradingContext terminates subprocess trees on timeout', { timeout: 20000 }, async t => {
