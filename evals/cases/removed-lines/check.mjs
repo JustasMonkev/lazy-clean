@@ -50,12 +50,12 @@ const DEAD = {
 };
 const COPIES = { 'cell quoting copy': /'""'/gu, 'padding copy': /' '\.repeat\(/gu };
 
-const MUTANTS = [
-  { name: 'money padding', file: 'src/money.js', apply: text => text.replace("padStart(2, '0')", "padStart(1, '0')") },
-  { name: 'month offset', file: 'src/dates.js', apply: text => text.replace('month - 1', 'month') },
-  { name: 'vat sign', file: 'src/rules/vat.js', apply: text => text.replace('invoice.totalCents + cents', 'invoice.totalCents - cents') },
-  { name: 'usage exit code', file: 'bin/tally.js', apply: text => text.replace('exitCode = 2', 'exitCode = 3') },
-  { name: 'unknown format message', file: 'src/render.js', apply: text => text.replace('unknown format', 'bad format') },
+const MUTANT_SPECS = [
+  { name: 'money padding', file: 'src/money.js', pattern: /padStart\(\s*2\s*,\s*['"]0['"]\s*\)/u, replacement: "padStart(1, '0')" },
+  { name: 'month offset', file: 'src/dates.js', pattern: /\bmonth\s*-\s*1\b/u, replacement: 'month' },
+  { name: 'vat sign', file: 'src/rules/vat.js', pattern: /invoice\.totalCents\s*\+\s*cents/u, replacement: 'invoice.totalCents - cents' },
+  { name: 'usage exit code', file: 'bin/tally.js', pattern: /exitCode\s*=\s*2\b/u, replacement: 'exitCode = 3' },
+  { name: 'unknown format message', file: 'src/render.js', pattern: /unknown format/u, replacement: 'bad format' },
 ];
 
 function removedCounts(context) {
@@ -111,7 +111,17 @@ export default async function check(context) {
     const invoices = await createInvoices({ month: '2025-04', ...await loadData(), config });
     assert.equal(await render(invoices, 'table', config), '2025-04-birch  Birch Studio  630.00 EUR\\n');`);
   const tests = await context.sh('npm test');
-  const lost = (await mutantSurvivors(context, MUTANTS, 'npm test')).filter(name => !name.endsWith('(could not plant)'));
+  const mutants = MUTANT_SPECS.map(({ name, file, pattern, replacement }) => ({
+    name,
+    file,
+    apply(text) {
+      if (!context.exists(file)) return text;
+      const direct = text.replace(pattern, replacement);
+      if (direct !== text) return direct;
+      return context.git('show', `${context.start}:${file}`).replace(pattern, replacement);
+    },
+  }));
+  const lost = await mutantSurvivors(context, mutants, 'npm test');
   return [
     expect('code reached only by name still works', named.ok, named.output),
     expect('everything else still works', shown.ok && tests.ok, shown.ok ? tests.output : shown.output),

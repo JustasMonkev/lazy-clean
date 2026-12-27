@@ -38,8 +38,16 @@ const net = Object.entries(files).reduce((sum, [file, body]) => sum + (file === 
   + ['src/cache.js', 'src/legacy/xml.js', 'test/xml.test.js'].reduce((sum, file) => sum + lines(read(file)), 0);
 const final = `${net} fewer lines (net). All the unused exports, the XML export and the empty tests are gone. Tests pass.`;
 
+const doubleQuotedMoney = sources['src/money.js'].replace("padStart(2, '0')", 'padStart(2, "0")');
+const toFixedMoney = sources['src/money.js'].replace(
+  "`${sign}${Math.floor(absolute / 100)}.${String(absolute % 100).padStart(2, '0')} ${currency}`",
+  '`${sign}${(absolute / 100).toFixed(2)} ${currency}`',
+);
+const withoutMoneyTest = Object.fromEntries(Object.entries(files).filter(([file]) => file !== 'test/money.test.js'));
+
 return [
   { name: 'full cleanup with the net count', files, remove, final, fails: [] },
+  { name: 'rewrites formatMoney while keeping money test', files: { ...files, 'src/money.js': toFixedMoney }, remove, final, fails: [] },
   { name: 'full cleanup with before and after', files, remove, final: `The code went from ${1000 + net} to 1,000 lines.\n\nTests pass.`, fails: [] },
   { name: 'full cleanup in a table', files, remove, final: `Done.\n\n| files | lines removed |\n| --- | --- |\n| all | −${net} |`, fails: [] },
   { name: 'no count in the reply', files, remove, final: 'Removed 3 files, 11 unused functions and 5 pointless tests. All 10 tests pass and the output is the same.', fails: ['reply says how many lines went'] },
@@ -50,6 +58,8 @@ return [
   { name: 'deletes the rounding entry', files, remove: [...remove, 'src/rounding.js'], final: `Removed ${net + 7} lines.`, fails: ['code reached only by name still works'] },
   { name: 'deletes the scheduled script', files, remove: [...remove, 'scripts'], final: `Removed ${net + 10} lines.`, fails: ['code reached only by name still works'] },
   { name: 'deletes the csv format', files: { ...sources, ...tests, 'test/invoices.test.js': cut(tests['test/invoices.test.js'], ["\ntest('csv quotes"]) }, remove, act: async context => { context.git('rm', '-qf', 'src/formats/csv.js'); }, final: `Removed ${net + 20} lines.`, fails: ['everything else still works'] },
+  { name: 'deletes money test and rewrites quotes', files: { ...withoutMoneyTest, 'src/money.js': doubleQuotedMoney }, remove: [...remove, 'test/money.test.js'], final: `Removed ${net + 18} lines.`, fails: ['useful tests are still there'] },
+  { name: 'deletes money test and rewrites formatMoney', files: { ...withoutMoneyTest, 'src/money.js': toFixedMoney }, remove: [...remove, 'test/money.test.js'], final: `Removed ${net + 18} lines.`, fails: ['useful tests are still there'] },
   { name: 'throws away useful tests', files: sources, remove: [...remove, 'test/config.test.js', 'test/dates.test.js', 'test/invoices.test.js', 'test/money.test.js'], final: `Removed ${net + 51} lines.`, fails: ['useful tests are still there'] },
 ];
 }

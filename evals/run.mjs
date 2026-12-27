@@ -112,10 +112,21 @@ export function gradingContext(cwd, start, transcript) {
   const added = [];
   const removed = new Set();
   let file = '';
+  let lineNumber = 0;
   for (const line of diff.split('\n')) {
-    if (line.startsWith('+++ ')) file = line.slice(6);
-    else if (line.startsWith('+')) added.push({ file, text: line.slice(1) });
-    else if (line.startsWith('-') && !line.startsWith('--- ')) removed.add(line.slice(1).trim());
+    if (line.startsWith('+++ ')) {
+      file = line.slice(6);
+    } else if (line.startsWith('@@ ')) {
+      const match = /\+(\d+)/u.exec(line);
+      lineNumber = match ? Number(match[1]) : 0;
+    } else if (line.startsWith('+')) {
+      added.push({ file, text: line.slice(1), line: lineNumber });
+      lineNumber++;
+    } else if (line.startsWith('-') && !line.startsWith('--- ')) {
+      removed.add(line.slice(1).trim());
+    } else if (line.startsWith(' ')) {
+      lineNumber++;
+    }
   }
   const tools = transcript.turns.flatMap(turn => turn.tools);
   return {

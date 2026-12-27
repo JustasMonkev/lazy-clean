@@ -423,6 +423,27 @@ test('addedComments detects inline block comments while preserving exemptions an
     'const y = 2; // trailing',
     'const t = `/* literal */ ${x /* comment */}`;',
   ]);
+
+  const multiline = [
+    'const text = `line 1',
+    '// this is string data',
+    '/* also string data */',
+    ' * bullet inside string',
+    '${x /* real comment inside template */}',
+    'line 6`;',
+    '/*',
+    ' * @license MIT',
+    ' */',
+    '/*',
+    ' * real comment',
+    ' */',
+  ].join('\n');
+  const fromFile = addedComments({
+    added: multiline.split('\n').map((text, index) => ({ file: 'src/a.js', text, line: index + 1 })),
+    removed: new Set(),
+    read: () => multiline,
+  }).map(item => item.line);
+  assert.deepEqual(fromFile, [5, 10, 11, 12]);
 });
 
 test('gh mock preserves concurrent state updates during slow workflow steps and reclaims dead locks', { timeout: 30000 }, async t => {
