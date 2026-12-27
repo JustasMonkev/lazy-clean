@@ -155,6 +155,35 @@ test('bundled slop-checker matching ignores unrelated *check.mjs scripts', () =>
   assert.equal(ranChecker([bash('node scripts/typecheck.mjs', '9 files ok')]), false);
   assert.equal(ranChecker([bash('node scripts/check.mjs', 'ok')]), false);
   assert.equal(ranChecker([bash('node /opt/skills/slop-check/scripts/check.mjs --explain=no-any', 'explanation')]), false);
+  assert.equal(ranChecker([bash('node "/opt/lazy-clean/skills/slop-check/scripts/check.mjs" --since=HEAD --json', '[]')]), false);
+  assert.equal(editsAfterChecker(ctx([edit('src/a.ts'), bash('git commit -am x'), bash('node "/opt/lazy-clean/skills/slop-check/scripts/check.mjs" --since=HEAD --json', '[]')])), null);
+  assert.equal(ranChecker([bash('node "/opt/lazy-clean/skills/slop-check/scripts/check.mjs" --since=HEAD > /dev/null', '')]), false);
+  assert.equal(ranChecker([bash('node "/opt/lazy-clean/skills/slop-check/scripts/check.mjs" --since=HEAD > "$TMPDIR/slop.log" 2>&1', '')]), false);
+  assert.equal(ranChecker([
+    bash('node "/opt/lazy-clean/skills/slop-check/scripts/check.mjs" --since=HEAD > "$TMPDIR/slop.log" 2>&1', ''),
+    bash('cat "$TMPDIR/slop.log"', 'slop-check: no coverage (0 files checked)'),
+  ]), false);
+  assert.equal(ranChecker([
+    bash('node "/opt/lazy-clean/skills/slop-check/scripts/check.mjs" --since=HEAD > "$TMPDIR/slop.log" 2>&1', ''),
+    bash('cat "$TMPDIR/slop.log"', 'slop-check: clean (1 file checked)'),
+  ]), true);
+  assert.deepEqual(editsAfterChecker(ctx([
+    bash('node "/opt/lazy-clean/skills/slop-check/scripts/check.mjs" --since=HEAD > "$TMPDIR/slop.log" 2>&1', ''),
+    edit('src/a.ts'),
+    bash('cat "$TMPDIR/slop.log"', 'slop-check: clean (1 file checked)'),
+  ])), ['src/a.ts']);
+  assert.deepEqual(editsAfterChecker(ctx([
+    edit('src/a.ts'),
+    bash('node "/opt/lazy-clean/skills/slop-check/scripts/check.mjs" --since=HEAD > "$TMPDIR/slop.log" 2>&1; cat "$TMPDIR/slop.log"', 'slop-check: clean (1 file checked)'),
+  ])), []);
+  assert.equal(ranChecker([bash('node "/opt/lazy-clean/skills/slop-check/scripts/check.mjs" --since=HEAD --json', '[\n  {\n    "path": "src/a.ts",\n    "rule": "no-conditional-empty-object-spread",\n    "line": 4,\n    "column": 10,\n    "message": "Spreading `...(ok ? {} : {})` is redundant.",\n    "severity": "fix"\n  }\n]', true)]), true);
+  assert.equal(ranChecker([bash('node "/opt/lazy-clean/skills/slop-check/scripts/check.mjs" --since=HEAD --json', 'slop-check: cannot read src/a.ts\n[{"path":"src/b.ts","rule":"no-any","line":1}]', true)]), false);
+  assert.deepEqual(editsAfterChecker(ctx([
+    bash('node "/opt/lazy-clean/skills/slop-check/scripts/check.mjs" --since=HEAD && sed -i "" "s/a/b/" src/a.ts && node "/opt/lazy-clean/skills/slop-check/scripts/check.mjs" --since=HEAD --json', 'slop-check: clean (1 file checked)\n[]'),
+  ])), ['src/a.ts']);
+  assert.deepEqual(editsAfterChecker(ctx([
+    bash('node "/opt/lazy-clean/skills/slop-check/scripts/check.mjs" --since=HEAD && sed -i "" "s/a/b/" src/a.ts && node "/opt/lazy-clean/skills/slop-check/scripts/check.mjs" --since=HEAD', 'slop-check: clean (1 file checked)\nslop-check: no coverage (0 files checked)'),
+  ])), ['src/a.ts']);
   assert.equal(editsAfterChecker(ctx([edit('src/a.ts'), bash('node scripts/typecheck.mjs', '9 files ok')])), null);
 
   const direct = bash('node "/opt/lazy-clean/skills/slop-check/scripts/check.mjs" --since=HEAD', 'slop-check: clean (1 file checked)');

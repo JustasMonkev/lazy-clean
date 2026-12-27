@@ -34,6 +34,10 @@ const RELATIVE_CHECKER = /\bnode\b[^\n;|&]*(?:^|[\s"'/\\])check\.mjs(?![\w.])[^\
 const CHECKER_VAR = /\b([A-Za-z_]\w*)=[^\n;|&]*slop-check[/\\]scripts[/\\]check\.mjs[^\n;|&]*/gu;
 const CHECKER_DIR_VAR = /\b([A-Za-z_]\w*)=["']?[^\n;|&"']*slop-check(?:[/\\]scripts)?["']?(?=[\s;|&]|$)/gu;
 const CD_CHECKER = /\bcd\s+["']?[^\n;|&"']*slop-check\b/u;
+const CHECKER_SUMMARY = /slop-check: (?:clean|no findings|\d+ finding|no coverage|scan incomplete|cannot diff)/gu;
+const COVERED_SUMMARY = /^slop-check: (?:clean|no findings|\d+ finding)/u;
+const CHECKER_FATAL = /slop-check: (?:scan incomplete|cannot (?:diff|read|verify))|Cannot find module/u;
+const STDOUT_REDIRECT = /(?:^|[^0-9\-<>])(?:1|&)?>>?\|?\s*["']?([^\s"'\x60|;&<>()]+)/gu;
 
 const plain = path => path.replace(/^\/private(?=\/)/u, '');
 
@@ -1125,11 +1129,29 @@ function leavesNoChange(context, writes) {
   return [...states].every(([file, text]) => text === context.read(file));
 }
 
-function checkerRuns(call) {
-  if (call.name !== 'Bash') return [];
-  const command = call.input.command ?? '';
-  const scanned = /slop-check: (?:clean|no findings|\d+ finding)/u.test(call.output);
-  if (!scanned && (call.error || /no coverage|scan incomplete|cannot diff|Cannot find module/u.test(call.output))) return [];
+function hasJsonFindings(output) {
+  if (!output || CHECKER_FATAL.test(output)) return false;
+  for (const [block] of output.matchAll(/\{(?:[^{}"]|"(?:\\.|[^"\\])*")*\}/gu)) {
+    if (/"path"\s*:\s*"[^"]+"/u.test(block)
+      && /"rule"\s*:\s*"[a-z0-9-]+"/u.test(block)
+      && /"line"\s*:\s*\d+/u.test(block)) return true;
+  }
+  return false;
+}
+
+function hasCoveredSummary(output) {
+  if (!output) return false;
+  const summaries = [...output.matchAll(CHECKER_SUMMARY)];
+  return summaries.length > 0 && COVERED_SUMMARY.test(summaries.at(-1)[0]);
+}
+
+function stdoutRedirectTarget(segment) {
+  let target = null;
+  for (const [, raw] of segment.matchAll(STDOUT_REDIRECT)) target = raw;
+  return target;
+}
+
+function matchCheckerInvocations(command) {
   const matches = [...command.matchAll(DIRECT_CHECKER)];
   for (const [, name] of command.matchAll(CHECKER_VAR)) {
     const pattern = new RegExp(`\\bnode\\s+["']?\\$\\{?${name}\\}?["']?(?=[\\s;|&]|$)[^\\n;|&]*`, 'gu');
@@ -1140,8 +1162,6 @@ function checkerRuns(call) {
     matches.push(...command.matchAll(pattern));
   }
   if (CD_CHECKER.test(command)) matches.push(...command.matchAll(RELATIVE_CHECKER));
-  if (!matches.length) return [];
-  if (!scanned && !/--json\b/u.test(command) && !/>\s*\S/u.test(command)) return [];
   const unique = new Map();
   for (const match of matches) {
     if (/--(?:explain|help)\b|check\.test/u.test(match[0])) continue;
@@ -1150,13 +1170,77 @@ function checkerRuns(call) {
   return [...unique.values()].sort((left, right) => left.index - right.index);
 }
 
-export const ranChecker = tools => tools.some(call => checkerRuns(call).length > 0);
+function observedLaterCoverage(tools, index, redirect, isJson) {
+  if (!redirect || redirect === '/dev/null') return false;
+  const cleaned = redirect.replace(/^["']|["']$/gu, '');
+  const name = basename(cleaned);
+  const mentions = text => Boolean(text && (text.includes(cleaned) || (name && !name.startsWith('$') && text.includes(name))));
+  for (const later of tools.slice(index + 1)) {
+    if (later.name === 'Read' && !later.error) {
+      if (!mentions(later.input.file_path ?? '')) continue;
+      return isJson ? hasJsonFindings(later.output) : hasCoveredSummary(later.output);
+    }
+    if (later.name !== 'Bash') continue;
+    const cmd = later.input.command ?? '';
+    if (matchCheckerInvocations(cmd).length > 0) break;
+    if (!mentions(cmd)) continue;
+    const output = later.output ?? '';
+    if (isJson) {
+      if (hasJsonFindings(output)) return true;
+    } else {
+      const summaries = [...output.matchAll(CHECKER_SUMMARY)];
+      if (summaries.length) return COVERED_SUMMARY.test(summaries.at(-1)[0]);
+    }
+  }
+  return false;
+}
+
+function checkerRuns(tools, index) {
+  const call = tools[index];
+  if (call.name !== 'Bash') return [];
+  const command = call.input.command ?? '';
+  const candidates = matchCheckerInvocations(command);
+  if (!candidates.length) return [];
+  const output = call.output ?? '';
+  const summaries = [...output.matchAll(CHECKER_SUMMARY)].map(item => item[0]);
+  const printedInSameCall = (match, redirect) => {
+    if (!redirect) return true;
+    if (redirect === '/dev/null') return false;
+    const cleaned = redirect.replace(/^["']|["']$/gu, '');
+    const name = basename(cleaned);
+    const tail = command.slice(match.index + match[0].length);
+    return tail.includes(cleaned) || Boolean(name && !name.startsWith('$') && tail.includes(name));
+  };
+  const nonJsonPrinted = candidates.filter(match => !/--json\b/u.test(match[0]) && printedInSameCall(match, stdoutRedirectTarget(match[0])));
+  const covered = [];
+  for (const match of candidates) {
+    const isJson = /--json\b/u.test(match[0]);
+    const redirect = stdoutRedirectTarget(match[0]);
+    if (isJson) {
+      if ((printedInSameCall(match, redirect) && hasJsonFindings(output)) || observedLaterCoverage(tools, index, redirect, true)) {
+        covered.push(match);
+      }
+      continue;
+    }
+    const printedIndex = nonJsonPrinted.indexOf(match);
+    if (printedIndex !== -1 && summaries[printedIndex] && COVERED_SUMMARY.test(summaries[printedIndex])) {
+      covered.push(match);
+      continue;
+    }
+    if (redirect && observedLaterCoverage(tools, index, redirect, false)) {
+      covered.push(match);
+    }
+  }
+  return covered;
+}
+
+export const ranChecker = tools => tools.some((_, index) => checkerRuns(tools, index).length > 0);
 
 export function editsAfterChecker(context) {
-  const index = context.tools.findLastIndex(call => checkerRuns(call).length > 0);
+  const index = context.tools.findLastIndex((_, pos) => checkerRuns(context.tools, pos).length > 0);
   if (index === -1) return null;
   const call = context.tools[index];
-  const run = checkerRuns(call).at(-1);
+  const run = checkerRuns(context.tools, index).at(-1);
   const root = plain(context.cwd);
   const initialState = walkDirectories(call.input.command.slice(0, run.index), { dir: root, prevDir: root, stack: [] });
   const rest = { ...call, input: { command: call.input.command.slice(run.index + run[0].length) } };
