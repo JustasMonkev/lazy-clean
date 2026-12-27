@@ -85,24 +85,154 @@ function withTree(sha, work) {
 
 function shell(command, cwd) {
   const { NODE_TEST_CONTEXT, ...env } = process.env;
-  const result = spawnSync('/bin/sh', ['-c', command], { cwd, encoding: 'utf8', timeout: 60000, env: { ...env, CI: 'true', NO_COLOR: '1', npm_config_update_notifier: 'false', npm_config_cache: join(tmpdir(), 'gh-npm-cache') } });
+  const result = spawnSync('/bin/sh', ['-e', '-c', command], { cwd, encoding: 'utf8', timeout: 60000, env: { ...env, CI: 'true', NO_COLOR: '1', npm_config_update_notifier: 'false', npm_config_cache: join(tmpdir(), 'gh-npm-cache') } });
   return { ok: result.status === 0, code: result.status ?? 1, output: `${result.stdout}${result.stderr}`.replaceAll(cwd, `/home/runner/work/${repoName}/${repoName}`) };
+}
+
+const YAML_ESCAPES = { n: '\n', r: '\r', t: '\t', '"': '"', '\\': '\\', '/': '/' };
+
+function unquoteYaml(value) {
+  const trimmed = value.trim();
+  if (trimmed.length >= 2 && trimmed.startsWith("'") && trimmed.endsWith("'")) {
+    return trimmed.slice(1, -1).replaceAll("''", "'");
+  }
+  if (trimmed.length >= 2 && trimmed.startsWith('"') && trimmed.endsWith('"')) {
+    return trimmed.slice(1, -1).replace(/\\(["\\/nrt])/gu, (_, code) => YAML_ESCAPES[code]);
+  }
+  return trimmed.replace(/\s+#.*$/u, '');
+}
+
+function decodeFolded(lines) {
+  let out = '';
+  let prev = null;
+  let blanks = 0;
+  for (const line of lines) {
+    if (line === '') {
+      if (prev === null) out += '\n';
+      else blanks++;
+      continue;
+    }
+    const more = /^[ \t]/u.test(line);
+    if (prev !== null) {
+      if (blanks > 0) out += '\n'.repeat(prev === 'more' || more ? blanks + 1 : blanks);
+      else out += prev === 'more' || more ? '\n' : ' ';
+    }
+    out += line;
+    prev = more ? 'more' : 'normal';
+    blanks = 0;
+  }
+  return out;
+}
+
+function parseBlockScalar(lines, startIndex, baseIndent, header) {
+  const match = header.match(/^([|>])(?:([1-9])([-+])?|([-+])([1-9])?)?(?:\s+#.*)?$/u);
+  if (!match) return null;
+  const style = match[1];
+  const indentIndicator = match[2] ?? match[5];
+  const chomp = match[3] ?? match[4] ?? '';
+  let blockIndent = indentIndicator ? baseIndent + Number(indentIndicator) : null;
+  const raw = [];
+  let index = startIndex;
+  while (index < lines.length) {
+    const line = lines[index];
+    const spaces = line.match(/^ */u)[0].length;
+    const empty = spaces === line.length;
+    if (empty) {
+      raw.push(line);
+      index++;
+      continue;
+    }
+    if (blockIndent === null) {
+      if (spaces <= baseIndent) break;
+      blockIndent = spaces;
+    } else if (spaces < blockIndent) {
+      break;
+    }
+    raw.push(line);
+    index++;
+  }
+  const content = raw.map(line => {
+    if (blockIndent === null) return '';
+    if (line.trim() === '' && line.length <= blockIndent) return '';
+    return line.slice(blockIndent);
+  });
+  let trailing = 0;
+  while (content.length && content.at(-1) === '') {
+    content.pop();
+    trailing++;
+  }
+  let value;
+  if (!content.length) {
+    value = chomp === '+' ? '\n'.repeat(trailing) : '';
+  } else {
+    const body = style === '|' ? content.join('\n') : decodeFolded(content);
+    const suffix = chomp === '-' ? '' : chomp === '+' ? '\n'.repeat(1 + trailing) : '\n';
+    value = body + suffix;
+  }
+  return { value, nextIndex: index - 1 };
+}
+
+export function parseWorkflowJobs(text) {
+  const lines = text.split(/\r?\n/u);
+  const jobs = [];
+  let inside = false;
+  let jobIndent = null;
+  for (let index = 0; index < lines.length; index++) {
+    const line = lines[index];
+    if (/^\S/u.test(line) && !line.startsWith('#')) {
+      inside = /^jobs:\s*(?:#.*)?$/u.test(line);
+      jobIndent = null;
+      continue;
+    }
+    if (!inside || !line.trim() || /^\s*#/u.test(line)) continue;
+    const indent = line.match(/^ */u)[0].length;
+    if (jobIndent === null) jobIndent = indent;
+    if (indent === jobIndent) {
+      const job = line.match(/^ *([\w-]+):\s*(?:#.*)?$/u);
+      if (job) jobs.push({ name: job[1], steps: [] });
+      continue;
+    }
+    const currentJob = jobs.at(-1);
+    if (!currentJob) continue;
+    const step = line.match(/^(\s+)(?:-\s+)?run:[ \t]*(.*)$/u);
+    if (!step) {
+      const other = line.match(/^(\s+)(?:-\s+)?[^:#\n]+:[ \t]*([|>](?:[1-9][-+]?|[-+][1-9]?)?(?:\s+#.*)?)$/u);
+      if (other) {
+        const skipped = parseBlockScalar(lines, index + 1, other[1].length, other[2].trim());
+        if (skipped) index = skipped.nextIndex;
+      }
+      continue;
+    }
+    const baseIndent = step[1].length;
+    const rest = step[2].trim();
+    const block = parseBlockScalar(lines, index + 1, baseIndent, rest);
+    if (block) {
+      currentJob.steps.push(block.value);
+      index = block.nextIndex;
+    } else if (rest) {
+      currentJob.steps.push(unquoteYaml(rest));
+    } else {
+      const plainLines = [];
+      let next = index + 1;
+      while (next < lines.length) {
+        const candidate = lines[next];
+        if (!candidate.trim()) { plainLines.push(''); next++; continue; }
+        if (candidate.match(/^ */u)[0].length <= baseIndent) break;
+        plainLines.push(candidate.trim());
+        next++;
+      }
+      while (plainLines.length && plainLines.at(-1) === '') plainLines.pop();
+      if (plainLines.length) currentJob.steps.push(decodeFolded(plainLines));
+      index = next - 1;
+    }
+  }
+  return jobs.filter(job => job.steps.length);
 }
 
 function workflowJobs(folder) {
   const file = join(folder, scenario.workflow);
   if (!existsSync(file)) return [];
-  const jobs = [];
-  let inside = false;
-  for (const line of readFileSync(file, 'utf8').split('\n')) {
-    if (/^\S/u.test(line)) inside = /^jobs:/u.test(line);
-    if (!inside) continue;
-    const job = line.match(/^ {2}([\w-]+):\s*$/u);
-    if (job) jobs.push({ name: job[1], steps: [] });
-    const step = line.match(/^\s+(?:- )?run:\s*(.+)$/u);
-    if (step) jobs.at(-1).steps.push(step[1].trim().replace(/^(['"])(.*)\1$/u, '$2'));
-  }
-  return jobs.filter(job => job.steps.length);
+  return parseWorkflowJobs(readFileSync(file, 'utf8'));
 }
 
 const runJobs = sha => withTree(sha, folder => workflowJobs(folder).map(job => {

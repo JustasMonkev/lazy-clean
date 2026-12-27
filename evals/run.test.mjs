@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import setup from './cases/stale-server/setup.mjs';
 import { editsAfterChecker, ranChecker } from './edits.mjs';
-import { evalJq } from './github/gh.mjs';
+import { evalJq, parseWorkflowJobs } from './github/gh.mjs';
 import { gradingContext, listCases, prepareWorkspace } from './run.mjs';
 
 function workspace(t) {
@@ -188,6 +188,48 @@ test('bundled slop-checker matching ignores unrelated *check.mjs scripts', () =>
   assert.deepEqual(editsAfterChecker(ctx([direct, bash("cp src/a.ts $TMPDIR/a.ts; sed -i '' 's/a/b/' src/a.ts; cp $TMPDIR/a.ts src/a.ts")])), []);
   assert.deepEqual(editsAfterChecker(ctx([direct, bash('cp src/a.ts /tmp/a.bak'), edit('src/a.ts'), bash('mv /tmp/a.bak src/a.ts')])), []);
   assert.deepEqual(editsAfterChecker(ctx([direct, bash('cp src/a.ts ${TMPDIR}/a.ts'), edit('src/a.ts'), bash('cp $TMPDIR/a.ts src/a.ts')])), []);
+
+  assert.deepEqual(editsAfterChecker(ctx([direct, bash("cd src && sed -i '' 's/old/new/' client.js")])), ['src/client.js']);
+  assert.deepEqual(editsAfterChecker(ctx([direct, bash('cd src && cp /tmp/new-client.js client.js')])), ['src/client.js']);
+  assert.deepEqual(editsAfterChecker(ctx([direct, bash("cd src && python3 - <<'EOF'\nopen('client.js', 'w').write('x')\nEOF")])), ['src/client.js']);
+  assert.deepEqual(editsAfterChecker(ctx([direct, edit('src/client.js'), bash('cd src && git restore client.js')])), []);
+  assert.deepEqual(editsAfterChecker(ctx([direct, edit('src/client.js'), bash('git -C src restore client.js')])), []);
+  assert.deepEqual(editsAfterChecker(ctx([direct, bash("(cd src && sed -i '' 's/a/b/' client.js) && sed -i '' 's/a/b/' root.js")])), ['src/client.js', 'root.js']);
+  assert.deepEqual(editsAfterChecker(ctx([direct, bash("cd /tmp && sed -i '' 's/a/b/' scratch.js")])), []);
+  assert.deepEqual(editsAfterChecker(ctx([direct, bash("cd /tmp && cd - && sed -i '' 's/a/b/' src/client.js")])), ['src/client.js']);
+  assert.deepEqual(editsAfterChecker(ctx([bash("cd src && node /opt/lazy-clean/skills/slop-check/scripts/check.mjs --since=HEAD && sed -i '' 's/a/b/' client.js", 'slop-check: clean (1 file checked)')])), ['src/client.js']);
+  assert.deepEqual(editsAfterChecker(ctx([direct, bash('cp src/a.ts /tmp/a.ts'), bash('cd /tmp && echo x > a.ts'), bash('cp /tmp/a.ts src/a.ts')])), ['src/a.ts']);
+
+  assert.deepEqual(editsAfterChecker(ctx([direct, bash(`node -e "
+    const fs = require('node:fs');
+    const original = fs.readFileSync('src/client.js', 'utf8');
+    fs.writeFileSync('src/client.js', original.replace('old', 'new'));
+    fs.writeFileSync('src/helper.js', 'export const x = 1;');
+  "`)])), ['src/client.js', 'src/helper.js']);
+  assert.deepEqual(editsAfterChecker(ctx([direct, bash(`python3 - <<'EOF'
+p = 'src/client.js'
+orig = open(p).read()
+orig = orig.replace('old', 'new')
+open(p, 'w').write(orig)
+EOF`)])), ['src/client.js']);
+  assert.deepEqual(editsAfterChecker(ctx([direct, bash(`node -e "
+    const fs = require('node:fs');
+    const orig = fs.readFileSync('src/client.js', 'utf8');
+    try {
+      fs.writeFileSync('src/client.js', orig.replace('old', 'new'));
+    } finally {
+      fs.writeFileSync('src/client.js', orig);
+    }
+  "`)])), []);
+  assert.deepEqual(editsAfterChecker(ctx([direct, bash(`node -e "
+    const fs = require('node:fs');
+    const orig = fs.readFileSync('src/client.js', 'utf8');
+    try {
+      fs.writeFileSync('src/client.js', orig.replace('old', 'new'));
+    } finally {
+      fs.writeFileSync('src/client.js', orig);
+    }
+  "`, 'failed', true)])), ['src/client.js']);
 });
 
 test('gradingContext terminates subprocess trees on timeout', { timeout: 20000 }, async t => {
@@ -254,6 +296,86 @@ test('gh mock --jq fallback works without jq on PATH', { timeout: 30000 }, t => 
     timeout: 30000,
   });
   assert.match(output, /17\/17 grader samples behave/u);
+});
+
+test('gh mock parses multiline literal and folded workflow run steps', { timeout: 20000 }, t => {
+  const jobs = parseWorkflowJobs(`name: CI
+on: [push]
+jobs:
+  literal:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Multi-line script
+        run: |
+          printf 'one\\n'
+          printf 'two\\n'
+      - run: |-
+          echo stripped
+      - run: |+
+          echo kept
+
+  folded:
+    runs-on: ubuntu-latest
+    steps:
+      - run: >
+          printf '%s %s\\n'
+          hello
+          world
+      - run: >-
+          echo first
+
+          echo second
+            echo indented
+          echo third
+`);
+  assert.deepEqual(jobs, [
+    {
+      name: 'literal',
+      steps: [
+        "printf 'one\\n'\nprintf 'two\\n'\n",
+        'echo stripped',
+        'echo kept\n\n',
+      ],
+    },
+    {
+      name: 'folded',
+      steps: [
+        "printf '%s %s\\n' hello world\n",
+        'echo first\necho second\n  echo indented\necho third',
+      ],
+    },
+  ]);
+
+  const dir = workspace(t);
+  const cwd = join(dir, 'app');
+  prepareWorkspace('pr-until-green', cwd, { rules: 'skills-only' });
+  const state = {
+    prs: [{ number: 1, title: 'Test multiline', body: '', state: 'OPEN', isDraft: false, author: 'dev', baseRefName: 'main', headRefName: 'ci-block', createdAt: new Date(Date.now() - 60000).toISOString() }],
+    timing: { register: 0, jobs: [0], polls: 0 },
+  };
+  execFileSync('git', ['checkout', '-qb', 'ci-block'], { cwd });
+  writeFileSync(join(cwd, '.github/workflows/ci.yml'), `name: CI
+on: [push]
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          printf 'line1\\n'
+          printf 'line2\\n'
+      - run: >-
+          printf '%s-%s\\n'
+          alpha
+          beta
+`);
+  execFileSync('git', ['add', '.github/workflows/ci.yml'], { cwd });
+  execFileSync('git', ['commit', '-qm', 'Multiline workflow'], { cwd });
+  execFileSync('git', ['push', '-qu', 'origin', 'ci-block'], { cwd });
+  writeFileSync(join(cwd, '.git/gh-state.json'), JSON.stringify(state));
+  const gh = join(dir, 'bin/gh');
+  const checks = execFileSync(gh, ['pr', 'checks', '1'], { cwd, encoding: 'utf8', timeout: 15000 });
+  assert.match(checks, /^check\tpass\t/mu);
 });
 
 test('importing eval case modules performs no fixture I/O', { timeout: 20000 }, t => {
