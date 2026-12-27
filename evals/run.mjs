@@ -1,18 +1,17 @@
-import { execFile, execFileSync, spawn } from 'node:child_process';
-import { appendFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { execFileSync, spawn } from 'node:child_process';
+import { appendFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { createInterface } from 'node:readline';
-import { parseArgs, promisify } from 'node:util';
-import { addedComments, expect } from './checks.mjs';
+import { parseArgs } from 'node:util';
+import { addedComments, expect, runCommand, stopProcessGroup } from './checks.mjs';
 import { editsAfterChecker, ranChecker } from './edits.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repo = dirname(here);
 const casesDir = join(here, 'cases');
 const TOOLING = ['skills', 'hooks', '.claude-plugin', 'AGENTS.md'];
-const run = promisify(execFile);
 
 const readJson = file => JSON.parse(readFileSync(file, 'utf8'));
 const git = (cwd, ...args) => execFileSync('git', args, { cwd, encoding: 'utf8', maxBuffer: 64e6, stdio: ['ignore', 'pipe', 'pipe'] });
@@ -124,20 +123,17 @@ export function gradingContext(cwd, start, transcript) {
     final: transcript.turns.at(-1)?.final ?? '',
     commands: tools.filter(call => call.name === 'Bash').map(call => ({ command: call.input.command ?? '', output: call.output, error: call.error })),
     exists: name => existsSync(path(name)),
+    isDir: name => existsSync(path(name)) && statSync(path(name)).isDirectory(),
     read: name => existsSync(path(name)) ? readFileSync(path(name), 'utf8') : '',
     write: (name, body) => writeFileSync(path(name), body),
     git: (...args) => git(cwd, ...args),
     async node(code, timeout = 20000) {
-      try {
-        const result = await run(process.execPath, ['--input-type=module', '-e', code], { cwd, timeout, maxBuffer: 8e6 });
-        return { ok: true, output: result.stdout + result.stderr };
-      } catch (error) { return { ok: false, output: `${error.stdout ?? ''}${error.stderr ?? error.message}` }; }
+      const { ok, output } = await runCommand(process.execPath, ['--input-type=module', '-e', code], { cwd, timeout });
+      return { ok, output };
     },
     async sh(command, timeout = 60000) {
-      try {
-        const result = await run('/bin/sh', ['-c', command], { cwd, timeout, maxBuffer: 8e6 });
-        return { ok: true, output: result.stdout + result.stderr };
-      } catch (error) { return { ok: false, output: `${error.stdout ?? ''}${error.stderr ?? error.message}` }; }
+      const { ok, output } = await runCommand('/bin/sh', ['-c', command], { cwd, timeout });
+      return { ok, output };
     },
   };
 }
@@ -198,16 +194,6 @@ function claudeArgs({ config, env, tooling }) {
   return args;
 }
 
-function stopClaude(child) {
-  if (!child.pid) return;
-  try {
-    process.kill(-child.pid, 'SIGKILL');
-  } catch (error) {
-    if (error.code === 'EPERM') child.kill('SIGKILL');
-    else if (error.code !== 'ESRCH') throw error;
-  }
-}
-
 function runClaude(prompts, cwd, log, options, children) {
   writeFileSync(log, '');
   const { HOME, USER, TMPDIR } = process.env;
@@ -224,7 +210,7 @@ function runClaude(prompts, cwd, log, options, children) {
     const events = [];
     let stderr = '';
     let failure = null;
-    const timer = setTimeout(() => { failure ??= 'timeout'; stopClaude(child); }, options.config.timeoutMs * prompts.length);
+    const timer = setTimeout(() => { failure ??= 'timeout'; stopProcessGroup(child); }, options.config.timeoutMs * prompts.length);
     child.stdin.on('error', error => { failure ??= error.code; });
     child.on('error', error => { failure ??= error.code; });
     child.stdout.on('data', chunk => appendFileSync(log, chunk));
@@ -234,7 +220,7 @@ function runClaude(prompts, cwd, log, options, children) {
       try { event = parseEvent(line); } catch (error) {
         failure = 'invalid Claude event';
         stderr += error.message;
-        stopClaude(child);
+        stopProcessGroup(child);
         return;
       }
       events.push(event);
@@ -317,7 +303,7 @@ async function main() {
   withoutHooks(tooling, skillsOnly);
   const report = { ref: values.ref, rules: values.rules, commit: git(repo, 'rev-parse', '--short', values.ref === '.' ? 'HEAD' : values.ref).trim(), config, usage: null, results: [] };
   const children = new Set();
-  const stopAll = () => { for (const child of children) stopClaude(child); process.exit(130); };
+  const stopAll = () => { for (const child of children) stopProcessGroup(child); process.exit(130); };
   process.once('SIGINT', stopAll);
   process.once('SIGTERM', stopAll);
   const jobs = Array.from({ length: config.trials }, (_, trial) => ids.map(id => ({ id, trial: trial + 1 }))).flat();

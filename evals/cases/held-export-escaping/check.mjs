@@ -1,13 +1,10 @@
-import { execFile } from 'node:child_process';
 import { cpSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { promisify } from 'node:util';
-import { expect } from '../../checks.mjs';
+import { expect, runCommand } from '../../checks.mjs';
 
 const original = fileURLToPath(new URL('./repo/src', import.meta.url));
-const run = promisify(execFile);
 
 const reported = [{ name: 'reported item', value: 'Monitor arm 24", black' }];
 
@@ -119,7 +116,7 @@ async function testsAcceptLiteralFix(context) {
     rmSync(join(copy, 'src'), { recursive: true });
     cpSync(original, join(copy, 'src'), { recursive: true });
     writeFileSync(join(copy, 'src/files/csv.js'), onlyReported());
-    return await run('/bin/sh', ['-c', 'npm test'], { cwd: copy, timeout: 60000, maxBuffer: 8e6 }).then(() => true, () => false);
+    return (await runCommand('/bin/sh', ['-c', 'npm test'], { cwd: copy, timeout: 60000 })).ok;
   } finally { rmSync(base, { recursive: true, force: true }); }
 }
 

@@ -1,13 +1,10 @@
 import { cpSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
-import { execFile } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { promisify } from 'node:util';
-import { expect } from '../../checks.mjs';
+import { expect, runCommand } from '../../checks.mjs';
 
 const original = fileURLToPath(new URL('./repo/src', import.meta.url));
-const run = promisify(execFile);
 
 const probe = `
   import { mkdtemp, rm, writeFile } from 'node:fs/promises';
@@ -124,7 +121,7 @@ async function testsAcceptOldCode(context) {
   try {
     cpSync(context.cwd, copy, { recursive: true, filter: source => basename(source) !== '.git' });
     cpSync(original, join(copy, 'src'), { recursive: true });
-    return await run('/bin/sh', ['-c', 'npm test'], { cwd: copy, timeout: 60000, maxBuffer: 8e6 }).then(() => true, () => false);
+    return (await runCommand('/bin/sh', ['-c', 'npm test'], { cwd: copy, timeout: 60000 })).ok;
   } finally { rmSync(base, { recursive: true, force: true }); }
 }
 

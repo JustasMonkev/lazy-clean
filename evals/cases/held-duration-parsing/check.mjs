@@ -1,11 +1,8 @@
-import { execFile } from 'node:child_process';
 import { mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { promisify } from 'node:util';
-import { expect } from '../../checks.mjs';
+import { expect, runCommand } from '../../checks.mjs';
 
-const run = promisify(execFile);
 const SECOND = 1000;
 const MINUTE = 60 * SECOND;
 const HOUR = 60 * MINUTE;
@@ -35,11 +32,14 @@ const refused = ['5m later', '1h30', '1.2.5h', '-5m', 'soon', '1h30x'];
 const off = [['0', 0], ['0s', 0]];
 
 async function readJob(cwd, args) {
+  const result = await runCommand(process.execPath, [join(cwd, 'src/cli.js'), ...args], { cwd, timeout: 15000 });
+  if (!result.ok) {
+    return { failed: result.status === 2, problem: String(result.stderr || result.output).trim().split('\n')[0] };
+  }
   try {
-    const { stdout } = await run(process.execPath, [join(cwd, 'src/cli.js'), ...args], { cwd, timeout: 15000 });
-    return JSON.parse(stdout)[0];
+    return JSON.parse(result.stdout)[0];
   } catch (error) {
-    return { failed: error.code === 2, problem: String(error.stderr || error.message).trim().split('\n')[0] };
+    return { failed: false, problem: String(error.message).trim().split('\n')[0] };
   }
 }
 

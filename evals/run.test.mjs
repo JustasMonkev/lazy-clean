@@ -9,7 +9,7 @@ import { test } from 'node:test';
 import setup from './cases/stale-server/setup.mjs';
 import { editsAfterChecker, ranChecker } from './edits.mjs';
 import { evalJq } from './github/gh.mjs';
-import { listCases, prepareWorkspace } from './run.mjs';
+import { gradingContext, listCases, prepareWorkspace } from './run.mjs';
 
 function workspace(t) {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), 'eval-test-')));
@@ -176,6 +176,59 @@ test('bundled slop-checker matching ignores unrelated *check.mjs scripts', () =>
   assert.deepEqual(editsAfterChecker(ctx([direct, edit('src/a.ts'), bash('git restore src/a.ts')])), []);
   assert.deepEqual(editsAfterChecker(ctx([direct, edit('src/a.ts'), bash('git checkout -- src/a.ts')])), []);
   assert.deepEqual(editsAfterChecker(ctx([direct, edit('src/a.ts'), bash('git restore .')])), []);
+
+  assert.deepEqual(editsAfterChecker(ctx([direct, bash('cp /tmp/new-client.js src/client.js')])), ['src/client.js']);
+  assert.deepEqual(editsAfterChecker(ctx([direct, bash('mv /tmp/new-client.js src/client.js')])), ['src/client.js']);
+  assert.deepEqual(editsAfterChecker(ctx([direct, bash('cp /tmp/new-client.js src/')])), ['src/new-client.js']);
+  assert.deepEqual(editsAfterChecker(ctx([direct, bash("cp src/a.ts $TMPDIR/a.ts; echo x > $TMPDIR/a.ts; cp $TMPDIR/a.ts src/a.ts")])), ['src/a.ts']);
+  assert.deepEqual(editsAfterChecker(ctx([direct, bash("cp src/a.ts $TMPDIR/a.ts; sed -i '' 's/a/b/' $TMPDIR/a.ts; cp $TMPDIR/a.ts src/a.ts")])), ['src/a.ts']);
+  assert.deepEqual(editsAfterChecker(ctx([direct, bash('cp src/a.ts $TMPDIR/a.ts; cp $TMPDIR/a.ts src/b.ts')])), ['src/b.ts']);
+  assert.deepEqual(editsAfterChecker(ctx([direct, edit('src/a.ts'), bash('cp src/a.ts $TMPDIR/a.ts; cp $TMPDIR/a.ts src/a.ts')])), ['src/a.ts']);
+  assert.deepEqual(editsAfterChecker(ctx([direct, bash('cp src/a.ts /tmp/a.ts'), edit('/tmp/a.ts'), bash('cp /tmp/a.ts src/a.ts')])), ['src/a.ts']);
+  assert.deepEqual(editsAfterChecker(ctx([direct, bash("cp src/a.ts $TMPDIR/a.ts; sed -i '' 's/a/b/' src/a.ts; cp $TMPDIR/a.ts src/a.ts")])), []);
+  assert.deepEqual(editsAfterChecker(ctx([direct, bash('cp src/a.ts /tmp/a.bak'), edit('src/a.ts'), bash('mv /tmp/a.bak src/a.ts')])), []);
+  assert.deepEqual(editsAfterChecker(ctx([direct, bash('cp src/a.ts ${TMPDIR}/a.ts'), edit('src/a.ts'), bash('cp $TMPDIR/a.ts src/a.ts')])), []);
+});
+
+test('gradingContext terminates subprocess trees on timeout', { timeout: 20000 }, async t => {
+  const dir = workspace(t);
+  const cwd = join(dir, 'app');
+  const start = prepareWorkspace('no-comments', cwd, { rules: 'skills-only' });
+  const context = gradingContext(cwd, start, { turns: [] });
+  const shPidFile = join(dir, 'sh-child.pid');
+  const nodePidFile = join(dir, 'node-child.pid');
+  const readPid = file => existsSync(file) ? Number(readFileSync(file, 'utf8').trim()) : null;
+  const alive = pid => {
+    try { process.kill(pid, 0); return true; } catch (error) { return error.code !== 'ESRCH'; }
+  };
+  const cleanup = file => {
+    const pid = readPid(file);
+    if (pid && alive(pid)) {
+      try { process.kill(pid, 'SIGKILL'); } catch (error) { if (error.code !== 'ESRCH') throw error; }
+    }
+  };
+  t.after(() => { cleanup(shPidFile); cleanup(nodePidFile); });
+
+  const shResult = await context.sh(
+    `${JSON.stringify(process.execPath)} -e ${JSON.stringify(`require('node:fs').writeFileSync(${JSON.stringify(shPidFile)}, String(process.pid)); setInterval(() => {}, 1000);`)}; true`,
+    500,
+  );
+  assert.equal(shResult.ok, false);
+  const shPid = readPid(shPidFile);
+  assert.ok(shPid, 'expected sh grandchild to start before timeout');
+  assert.equal(alive(shPid), false, `grandchild ${shPid} survived sh() timeout`);
+
+  const nodeResult = await context.node(`
+    import { spawn } from 'node:child_process';
+    import { writeFileSync } from 'node:fs';
+    const child = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' });
+    writeFileSync(${JSON.stringify(nodePidFile)}, String(child.pid));
+    setInterval(() => {}, 1000);
+  `, 500);
+  assert.equal(nodeResult.ok, false);
+  const nodePid = readPid(nodePidFile);
+  assert.ok(nodePid, 'expected node grandchild to start before timeout');
+  assert.equal(alive(nodePid), false, `grandchild ${nodePid} survived node() timeout`);
 });
 
 test('gh mock --jq fallback works without jq on PATH', { timeout: 30000 }, t => {
@@ -200,7 +253,7 @@ test('gh mock --jq fallback works without jq on PATH', { timeout: 30000 }, t => 
     encoding: 'utf8',
     timeout: 30000,
   });
-  assert.match(output, /16\/16 grader samples behave/u);
+  assert.match(output, /17\/17 grader samples behave/u);
 });
 
 test('importing eval case modules performs no fixture I/O', { timeout: 20000 }, t => {

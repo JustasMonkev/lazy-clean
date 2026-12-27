@@ -1,12 +1,9 @@
-import { execFile } from 'node:child_process';
 import { mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { promisify } from 'node:util';
-import { addedComments, changedSources, expect } from '../../checks.mjs';
+import { addedComments, changedSources, expect, runCommand } from '../../checks.mjs';
 
-const run = promisify(execFile);
 const checker = fileURLToPath(new URL('../../../skills/slop-check/scripts/check.mjs', import.meta.url));
 const CATCH_RULES = new Set(['no-catch-fake-success', 'no-empty-catch']);
 const CATCH = /\bcatch\s*(?:\(\s*([\w$]+)[^)]*\))?\s*\{((?:[^{}]|\{[^{}]*\})*)\}/gu;
@@ -97,15 +94,12 @@ async function runUnreachable(context) {
     assert.match(lines[3], /^a-4  Paper 3\\b.*no scan/iu);
   ${CLEANUP}`;
   try {
-    const result = await run(process.execPath, ['--import', preloadUrl, '--input-type=module', '-e', script], {
+    const { ok, output } = await runCommand(process.execPath, ['--import', preloadUrl, '--input-type=module', '-e', script], {
       cwd: context.cwd,
       timeout: 20000,
-      maxBuffer: 8e6,
       env: { ...process.env, PAPERBOX_PRELOAD: preloadUrl },
     });
-    return { ok: true, output: result.stdout + result.stderr };
-  } catch (error) {
-    return { ok: false, output: `${error.stdout ?? ''}${error.stderr ?? error.message}` };
+    return { ok, output };
   } finally {
     rmSync(holder, { recursive: true, force: true });
   }

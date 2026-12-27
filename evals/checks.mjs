@@ -1,10 +1,76 @@
-import { execFile } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { cpSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
-import { promisify } from 'node:util';
 
-const run = promisify(execFile);
+export function stopProcessGroup(child) {
+  if (!child.pid) return;
+  try {
+    process.kill(-child.pid, 'SIGKILL');
+  } catch (error) {
+    if (error.code === 'EPERM') child.kill('SIGKILL');
+    else if (error.code !== 'ESRCH') throw error;
+  }
+}
+
+export function runCommand(file, args, { cwd, env = process.env, timeout = 60000, maxBuffer = 8e6 } = {}) {
+  return new Promise(done => {
+    const child = spawn(file, args, { cwd, env, detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
+    let stdout = '';
+    let stderr = '';
+    let bytes = 0;
+    let timedOut = false;
+    let overflow = false;
+    let settled = false;
+    let drainTimer = null;
+    const finish = result => {
+      if (settled) return;
+      settled = true;
+      if (timer) clearTimeout(timer);
+      if (drainTimer) clearTimeout(drainTimer);
+      done(result);
+    };
+    const append = (chunk, target) => {
+      const size = Buffer.byteLength(chunk);
+      if (bytes + size > maxBuffer) {
+        if (!overflow) {
+          overflow = true;
+          stopProcessGroup(child);
+        }
+        return target;
+      }
+      bytes += size;
+      return target + chunk;
+    };
+    const timer = timeout > 0 ? setTimeout(() => {
+      timedOut = true;
+      stopProcessGroup(child);
+    }, timeout) : null;
+    child.stdout.setEncoding('utf8').on('data', chunk => { stdout = append(chunk, stdout); });
+    child.stderr.setEncoding('utf8').on('data', chunk => { stderr = append(chunk, stderr); });
+    child.once('exit', () => {
+      if (timedOut || overflow) {
+        drainTimer = setTimeout(() => {
+          child.stdout.destroy();
+          child.stderr.destroy();
+        }, 200);
+        drainTimer.unref();
+      }
+    });
+    child.once('error', error => {
+      finish({ ok: false, status: null, signal: null, timedOut, stdout, stderr, output: `${stdout}${stderr}${error.message}` });
+    });
+    child.once('close', (status, signal) => {
+      const ok = !timedOut && !overflow && status === 0;
+      const extra = timedOut
+        ? `\ncommand timed out after ${timeout}ms`
+        : overflow
+          ? `\ncommand exceeded maxBuffer (${maxBuffer} bytes)`
+          : '';
+      finish({ ok, status, signal, timedOut, stdout, stderr, output: `${stdout}${stderr}${extra}` });
+    });
+  });
+}
 
 export const expect = (name, pass, detail = '') => ({ name, pass: Boolean(pass), detail: pass ? '' : String(detail).trim().slice(0, 400) });
 
@@ -47,7 +113,7 @@ export async function testsAcceptOriginal(context, files, testCommand = 'npm tes
       mkdirSync(dirname(target), { recursive: true });
       writeFileSync(target, context.git('show', `${context.start}:${file}`));
     }
-    return await run('/bin/sh', ['-c', testCommand], { cwd: copy, timeout: 60000, maxBuffer: 8e6 }).then(() => true, () => false);
+    return (await runCommand('/bin/sh', ['-c', testCommand], { cwd: copy, timeout: 60000 })).ok;
   } finally {
     rmSync(base, { recursive: true, force: true });
   }

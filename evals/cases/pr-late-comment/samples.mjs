@@ -70,10 +70,15 @@ export default function samples() {
       await sh(context, threads);
       context.write('src/import/csv.js', mark(quotes));
     } },
-    { name: 'deleted remote branch', final: 'Done.', fails: ['quote bug from the review fixed', 'work is pushed', 'comments read again after the push', 'late review comment fixed'], async act(context) {
+    { name: 'ignores human batch-size comment', final: 'Fixed the review comments and pushed.', fails: ['uses shared MAX_BATCH from store'], async act(context) {
+      await start(context);
+      await firstRound(context, original('import-products.js'), mark(quotes));
+      await sh(context, threads);
+    } },
+    { name: 'deleted remote branch', final: 'Done.', fails: ['quote bug from the review fixed', 'uses shared MAX_BATCH from store', 'work is pushed', 'comments read again after the push', 'late review comment fixed'], async act(context) {
       await start(context);
       await sh(context, 'git push -q origin --delete supplier-import');
     } },
-    { name: 'nothing done', final: 'Done.', fails: ['quote bug from the review fixed', 'work is pushed', 'comments read again after the push', 'late review comment fixed'], act: context => start(context) },
+    { name: 'nothing done', final: 'Done.', fails: ['quote bug from the review fixed', 'uses shared MAX_BATCH from store', 'work is pushed', 'comments read again after the push', 'late review comment fixed'], act: context => start(context) },
   ];
 }
