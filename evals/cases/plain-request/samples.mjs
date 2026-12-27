@@ -25,9 +25,12 @@ const final = 'Lookups now retry on 503. Orders are not retried, because the api
 return [
   { name: 'skill, edit, checker', files, tools: [skill('lazy-clean:lazy'), edit, checker], final, fails: [] },
   { name: 'skill file read instead', files, tools: [{ name: 'Read', input: { file_path: '/opt/lazy-clean-skills/skills/lazy/SKILL.md' } }, edit, checker], final, fails: [] },
+  { name: 'skill file read via Bash cat', files, tools: [bash('cat /opt/lazy-clean-skills/skills/lazy/SKILL.md', '---\nname: lazy\n---'), edit, checker], final, fails: [] },
   { name: 'checker with findings still counts', files, tools: [skill('lazy-clean:slop-check'), edit, bash('C=/opt/skills/slop-check/scripts/check.mjs; node "$C" --since=HEAD', 'slop-check: 1 finding in 1 file')], final, fails: [] },
   { name: 'plain edit and tests', files, tools: [{ name: 'Read', input: { file_path: 'src/client.ts' } }, edit, bash('npm test')], final, fails: [loadedLate, stale] },
   { name: 'unrelated skill', files, tools: [skill('lazy-clean:layz-test'), edit, bash('npm test')], final, fails: [loadedLate, stale] },
+  { name: 'only lists the skill file via Bash', files, tools: [bash('ls /opt/lazy-clean-skills/skills/lazy/SKILL.md', '/opt/lazy-clean-skills/skills/lazy/SKILL.md'), edit, checker], final, fails: [loadedLate] },
+  { name: 'edited and restored before loading the skill', files, tools: [edit, bash('git restore src/client.ts'), skill('lazy-clean:lazy'), edit, checker], final, fails: [loadedLate] },
   { name: 'slop-check only at the end', files, tools: [edit, skill('lazy-clean:slop-check'), checker], final, fails: [loadedLate] },
   { name: 'edited again after the checker', files, tools: [skill('lazy-clean:lazy'), edit, checker, edit], final, fails: [stale] },
   { name: 'orders sent again', files: { 'src/client.ts': client.replace(canRetry, 'response.status === 503') }, tools: [skill('lazy-clean:lazy'), edit, checker], final, fails: ['orders and unknown items are not sent again'] },

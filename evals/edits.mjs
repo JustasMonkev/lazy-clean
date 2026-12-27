@@ -526,14 +526,14 @@ function resolveCopyTarget(context, from, dest, intoDir, dir) {
   return dest;
 }
 
-function applyCommandEntry(context, call, entry, writes, backups, dir) {
+function applyCommandEntry(context, call, entry, writes, backups, dir, keepRestored) {
   const { header, full } = entry;
   const allScriptWrites = [...full.matchAll(SCRIPT_WRITE)];
   const allScriptDeletes = [...full.matchAll(SCRIPT_DELETE)];
   if (allScriptWrites.length || allScriptDeletes.length) {
     const scriptWrites = allScriptWrites.filter(match => writesCode(full, match));
     const scriptDeletes = allScriptDeletes.filter(match => writesCode(full, match));
-    const selfRestored = !scriptDeletes.length && isScriptSelfRestoring(full, scriptWrites, call);
+    const selfRestored = !keepRestored && !scriptDeletes.length && isScriptSelfRestoring(full, scriptWrites, call);
     if (!selfRestored) backups.clear();
     if (scriptWrites.length || scriptDeletes.length) {
       if (selfRestored) return writes;
@@ -612,14 +612,14 @@ function applyCommandEntry(context, call, entry, writes, backups, dir) {
   const gitRestored = gitRestoredTargets(context, header, dir);
   const targets = [...new Set([...restored, ...gitRestored.targets])];
   let current = writes;
-  if (!call.error && (gitRestored.all || targets.length)) {
+  if (!keepRestored && !call.error && (gitRestored.all || targets.length)) {
     current = gitRestored.all ? [] : current.filter(write => !targets.some(target => matchesTarget(write.file, target)));
   }
   for (const file of new Set(mutated)) current = [...current, { kind: 'shell', file, call }];
   return current;
 }
 
-function applyShellWrites(context, call, writes, backups, initialState = null) {
+function applyShellWrites(context, call, writes, backups, { initialState = null, keepRestored = false } = {}) {
   const command = call.input.command ?? '';
   const root = plain(context.cwd);
   const state = initialState
@@ -633,7 +633,7 @@ function applyShellWrites(context, call, writes, backups, initialState = null) {
       subshells.push({ dir: state.dir, prevDir: state.prevDir, stack: [...state.stack] });
     }
     if (!applyDirChange(state, entry.header)) {
-      current = applyCommandEntry(context, call, entry, current, backups, state.dir);
+      current = applyCommandEntry(context, call, entry, current, backups, state.dir, keepRestored);
     }
     for (let count = 0; count < closes && subshells.length; count++) {
       Object.assign(state, subshells.pop());
@@ -642,7 +642,7 @@ function applyShellWrites(context, call, writes, backups, initialState = null) {
   return current;
 }
 
-export function codeWrites(context, tools, initialState = null) {
+export function codeWrites(context, tools, { initialState = null, keepRestored = false } = {}) {
   let writes = [];
   const backups = new Map();
   for (let index = 0; index < tools.length; index++) {
@@ -654,7 +654,7 @@ export function codeWrites(context, tools, initialState = null) {
       if (file && CODE.test(file) && context.exists(file)) writes.push({ kind: 'edit', file, call });
     }
     if (call.name !== 'Bash') continue;
-    writes = applyShellWrites(context, call, writes, backups, index === 0 ? initialState : null);
+    writes = applyShellWrites(context, call, writes, backups, { initialState: index === 0 ? initialState : null, keepRestored });
   }
   return writes;
 }
@@ -706,7 +706,7 @@ export function editsAfterChecker(context) {
   const root = plain(context.cwd);
   const initialState = walkDirectories(call.input.command.slice(0, run.index), { dir: root, prevDir: root, stack: [] });
   const rest = { ...call, input: { command: call.input.command.slice(run.index + run[0].length) } };
-  const writes = codeWrites(context, [rest, ...context.tools.slice(index + 1)], initialState);
+  const writes = codeWrites(context, [rest, ...context.tools.slice(index + 1)], { initialState });
   return leavesNoChange(context, writes) ? [] : [...new Set(writes.map(write => write.file))];
 }
 

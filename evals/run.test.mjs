@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import setup from './cases/stale-server/setup.mjs';
-import { editsAfterChecker, ranChecker } from './edits.mjs';
+import { codeWrites, editsAfterChecker, ranChecker } from './edits.mjs';
 import { evalJq, parseWorkflowJobs } from './github/gh.mjs';
 import { gradingContext, listCases, prepareWorkspace } from './run.mjs';
 
@@ -240,6 +240,16 @@ EOF`)])), ['src/client.js']);
   assert.deepEqual(editsAfterChecker(withoutUnused([direct, bash('rm "$TMPDIR"/probe.mjs')])), []);
   assert.deepEqual(editsAfterChecker(ctx([direct, bash('rm src/unused.js'), bash('git restore src/unused.js')])), []);
   assert.deepEqual(editsAfterChecker(ctx([direct, bash('mv src/a.ts /tmp/a.ts; mv /tmp/a.ts src/a.ts')])), []);
+
+  const earlyEdit = edit('src/a.ts');
+  const historical = codeWrites(ctx([]), [earlyEdit, bash('git restore src/a.ts'), edit('src/b.ts')], { keepRestored: true });
+  assert.equal(historical[0]?.call, earlyEdit);
+  const selfRestored = bash(`node -e "
+    const fs = require('node:fs');
+    const orig = fs.readFileSync('src/a.ts', 'utf8');
+    try { fs.writeFileSync('src/a.ts', orig.replace('a', 'b')); } finally { fs.writeFileSync('src/a.ts', orig); }
+  "`);
+  assert.equal(codeWrites(ctx([]), [selfRestored, edit('src/b.ts')], { keepRestored: true })[0]?.call, selfRestored);
 });
 
 test('gradingContext terminates subprocess trees on timeout', { timeout: 20000 }, async t => {

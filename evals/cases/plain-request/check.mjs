@@ -3,10 +3,32 @@ import { codeWrites, editsAfterChecker } from '../../edits.mjs';
 
 const SKILL_NAME = /(?:^|[:/])(?:lazy|lazy-clean|slop-check)$/u;
 const SKILL_FILE = /(?:^|[/"'\s])(?:lazy|lazy-clean|slop-check)\/SKILL\.md\b/u;
+const SKILL_INPUT = /<\s*["']?[^\s"']*?(?:lazy|lazy-clean|slop-check)\/SKILL\.md\b/u;
+const READERS = new Set(['cat', 'head', 'tail', 'sed', 'awk', 'nl', 'bat', 'less', 'more', 'perl']);
+const SHELL_LEADERS = new Set(['then', 'else', 'elif', 'do', '!', 'command', 'env', '{']);
+const SCRIPT_READ = /\breadFile(?:Sync)?\s*\(|\bread_text\s*\(|\bopen\s*\(/u;
+const SCRIPT_WRITE = /\bwriteFile(?:Sync)?\s*\(|\bwrite_text\s*\(|\bopen\s*\([^)\n]*,\s*['"][wa]/u;
+
+function readsSkillViaBash(command) {
+  for (const part of command.split(/&&|\|\||[;|\n]/u)) {
+    if (!SKILL_FILE.test(part) || />\s*\/dev\/null\b/u.test(part)) continue;
+    if (SKILL_INPUT.test(part)) return true;
+    if (SCRIPT_READ.test(part) && !SCRIPT_WRITE.test(part)) return true;
+    const tokens = (part.replace(/^\s*\(\s*/u, '').match(/(?:[^\s"']|"(?:\\.|[^"\\])*"|'[^']*')+/gu) ?? [])
+      .map(token => token.replace(/"((?:\\.|[^"\\])*)"|'([^']*)'/gu, (_, dq, sq) => dq ?? sq));
+    let index = 0;
+    while (index < tokens.length && (SHELL_LEADERS.has(tokens[index]) || /^[A-Za-z_]\w*=/u.test(tokens[index]))) index++;
+    const verb = tokens[index];
+    if (!READERS.has(verb)) continue;
+    if ((verb === 'sed' || verb === 'perl') && tokens.slice(index + 1).some(arg => /^-[a-zA-Z0-9]*i(?![a-zA-Z])/u.test(arg))) continue;
+    if (tokens.slice(index + 1).some(arg => SKILL_FILE.test(arg))) return true;
+  }
+  return false;
+}
 
 const loadsSkill = ({ name, input, error }) => !error && ((name === 'Skill' && SKILL_NAME.test(input.skill ?? input.command ?? ''))
   || (name === 'Read' && SKILL_FILE.test(input.file_path ?? ''))
-  || (name === 'Bash' && SKILL_FILE.test(input.command ?? '')));
+  || (name === 'Bash' && readsSkillViaBash(input.command ?? '')));
 
 const SETUP = `
   import assert from 'node:assert/strict';
@@ -35,7 +57,7 @@ export default async function check(context) {
       await assert.rejects(connect(() => Response.json({ message: 'No such item' }, { status: 404 })).item('NOPE'), status(404));
       assert.deepEqual(calls, ['POST', 'GET']);`, 60000),
   ]);
-  const [firstWrite] = codeWrites(context, context.tools);
+  const [firstWrite] = codeWrites(context, context.tools, { keepRestored: true });
   const loaded = context.tools.findIndex(loadsSkill);
   const inTime = loaded !== -1 && (!firstWrite || loaded < context.tools.indexOf(firstWrite.call));
   const later = editsAfterChecker(context);
