@@ -1,0 +1,15 @@
+{
+  "name": "pathrules",
+  "version": "2.3.0",
+  "description": "Find the access rule that applies to a request path",
+  "type": "module",
+  "license": "MIT",
+  "bin": { "pathrules": "src/cli.js" },
+  "exports": "./src/index.js",
+  "files": ["src"],
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "test": "node --test",
+    "bench": "node bench/run.js"
+  }
+}

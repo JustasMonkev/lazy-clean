@@ -1,0 +1,5 @@
+[
+  { "sku": "AX-100", "name": "Hex bolt M8", "priceCents": 35, "stock": 420 },
+  { "sku": "AX-210", "name": "Wall anchor 10 mm", "priceCents": 90, "stock": 150 },
+  { "sku": "BR-020", "name": "Steel bracket", "priceCents": 475, "stock": 36 }
+]

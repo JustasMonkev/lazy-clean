@@ -1,0 +1,11 @@
+{
+  "name": "logdesk",
+  "version": "2.3.0",
+  "private": true,
+  "description": "Tabs and window state for a terminal log viewer",
+  "type": "module",
+  "exports": "./src/index.js",
+  "bin": { "logdesk-tabs": "./src/cli.js" },
+  "engines": { "node": ">=22" },
+  "scripts": { "test": "node --test" }
+}

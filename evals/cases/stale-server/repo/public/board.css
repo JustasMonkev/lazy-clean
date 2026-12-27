@@ -1,0 +1,8 @@
+:root { --ink: #1c1c1c; --paper: #fbf8f1; }
+[data-theme="chalk"] { --ink: #f4f1e8; --paper: #23302b; }
+body { margin: 0; padding: 4vh 4vw; background: var(--paper); color: var(--ink); font: 2.2vw/1.4 Georgia, serif; }
+main { columns: var(--columns); column-gap: 5vw; }
+section { break-inside: avoid; margin-bottom: 3vh; }
+li { display: flex; justify-content: space-between; gap: 1em; }
+ul { list-style: none; margin: 0; padding: 0; }
+small { opacity: .7; }

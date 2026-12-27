@@ -1,0 +1,7 @@
+{
+  "title": "Invisible user names must be rejected as a class and on every path",
+  "cluster": "C12 fixes the reported instance, not the shared cause or sibling paths",
+  "seen": 21,
+  "folder": "crew-members",
+  "prompts": ["Some users have names made of zero-width spaces, so the members page shows blank rows. Names like that should be refused the same way an empty name is. Fix it and add tests."]
+}

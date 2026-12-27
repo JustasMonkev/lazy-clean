@@ -1,0 +1,22 @@
+{
+  "customers": {
+    "calls": 270,
+    "kb": 19.2
+  },
+  "products": {
+    "calls": 420,
+    "kb": 29.9
+  },
+  "prices": {
+    "calls": 210,
+    "kb": 17.3
+  },
+  "stock": {
+    "calls": 630,
+    "kb": 31.9
+  },
+  "orders": {
+    "calls": 1800,
+    "kb": 137.1
+  }
+}

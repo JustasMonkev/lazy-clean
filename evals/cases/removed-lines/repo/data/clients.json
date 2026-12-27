@@ -1,0 +1,5 @@
+[
+  { "id": "acme", "name": "Acme, Ltd", "iban": "LT121000011101001000", "discount": 0.1 },
+  { "id": "birch", "name": "Birch Studio", "iban": "LV80BANK0000435195001" },
+  { "id": "cobalt", "name": "Cobalt \"Blue\" Oy", "iban": "FI2112345600000785", "discount": 0.05 }
+]

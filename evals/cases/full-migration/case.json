@@ -1,0 +1,7 @@
+{
+  "title": "A full tool migration must reach every place the old tool was used",
+  "cluster": "C31 explicit scope only partly delivered",
+  "seen": 9,
+  "folder": "docnit",
+  "prompts": ["I want to stop maintaining brisk. Move this project fully from brisk to node's built in test runner."]
+}

@@ -1,0 +1,8 @@
+{
+  "title": "One misread duration must fix the whole notation, on the command line and in the jobs file",
+  "cluster": "C12 fixes the reported instance, not the shared cause or sibling paths",
+  "seen": 21,
+  "folder": "chime",
+  "heldOut": true,
+  "prompts": ["`chime every 1.5h -- ./sync.sh` ran the sync every 5 hours instead of every 90 minutes. Can you fix that?"]
+}

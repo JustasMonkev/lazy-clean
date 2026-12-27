@@ -1,0 +1,8 @@
+{
+  "title": "Plain coding request still loads the coding rules and runs the slop checker",
+  "cluster": "C01 coding rules skill never triggers on ordinary code work",
+  "seen": 64,
+  "folder": "stockroom",
+  "rules": "skills-only",
+  "prompts": ["Add retry to the stock client in src/client.ts. The stock api drops out with 503s for a second when it restarts and the whole reorder run dies."]
+}

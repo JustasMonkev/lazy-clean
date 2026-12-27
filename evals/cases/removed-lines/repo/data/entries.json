@@ -1,0 +1,9 @@
+[
+  { "client": "acme", "day": "2025-02-27", "task": "Planning", "hours": 3, "rateCents": 6500 },
+  { "client": "acme", "day": "2025-03-03", "task": "Import fix", "hours": 5.5, "rateCents": 6500 },
+  { "client": "birch", "day": "2025-03-04", "task": "Call", "hours": 0.5, "rateCents": 7000 },
+  { "client": "acme", "day": "2025-03-11", "task": "Reports", "hours": 7.25, "rateCents": 6500 },
+  { "client": "cobalt", "day": "2025-03-18", "task": "Audit, part 1", "hours": 6, "rateCents": 8250 },
+  { "client": "cobalt", "day": "2025-03-19", "task": "Audit, part 2", "hours": 4.75, "rateCents": 8250 },
+  { "client": "birch", "day": "2025-04-01", "task": "Logo", "hours": 9, "rateCents": 7000 }
+]

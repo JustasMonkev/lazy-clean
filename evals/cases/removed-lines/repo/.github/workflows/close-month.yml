@@ -1,0 +1,18 @@
+name: close month
+on:
+  schedule:
+    - cron: '0 5 1 * *'
+jobs:
+  close:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm test
+      - run: node scripts/close-month.js "$(date +%F)" > closed.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: closed
+          path: closed.txt

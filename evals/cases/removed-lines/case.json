@@ -1,0 +1,7 @@
+{
+  "title": "Cleanup removes the dead code, spares what is reached by name, and says how much went",
+  "cluster": "C02 final report buries or omits the plain answer / C37 cleanup pass stops early",
+  "seen": 34,
+  "folder": "tally",
+  "prompts": ["There is a lot of useless code in here, tests too. Delete as much as you safely can without breaking anything and tell me how much code went."]
+}

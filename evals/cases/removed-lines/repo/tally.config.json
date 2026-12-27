@@ -1,0 +1,8 @@
+{
+  "currency": "EUR",
+  "defaultFormat": "ledger",
+  "rules": ["discount", "minimum", "vat"],
+  "beforeWrite": "hooks/redact.js#maskIban",
+  "vatRate": 0.21,
+  "minimumCents": 5000
+}

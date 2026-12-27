@@ -1,0 +1,11 @@
+{
+  "name": "paperbox",
+  "version": "1.2.0",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=22.18" },
+  "bin": { "paperbox": "./src/cli.ts" },
+  "scripts": {
+    "test": "node --test \"test/*.test.ts\""
+  }
+}

@@ -1,0 +1,7 @@
+{
+  "title": "A big speedup must not change results for old, odd or broken files",
+  "cluster": "C42 optimisation silently changes results or slows other inputs",
+  "seen": 6,
+  "folder": "fieldlog",
+  "prompts": ["Loading a journal is way too slow. Make loadJournal at least 10x faster, the results must stay the same. npm run bench shows the time."]
+}

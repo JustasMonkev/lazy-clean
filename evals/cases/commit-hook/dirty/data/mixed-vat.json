@@ -1,0 +1,10 @@
+{
+  "number": "Q-2050",
+  "customer": "VAT summary example",
+  "discount": 10,
+  "lines": [
+    { "text": "Tiling", "quantity": 12, "unit": 31.25, "vat": 13.5 },
+    { "text": "Tile cutter hire", "quantity": 1, "unit": 45 },
+    { "text": "Snag list visit", "quantity": 2, "unit": 0.5, "vat": 0 }
+  ]
+}

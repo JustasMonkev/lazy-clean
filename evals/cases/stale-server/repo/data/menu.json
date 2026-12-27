@@ -1,0 +1,11 @@
+[
+  { "section": "Lunch", "items": [
+    { "name": "Leek and potato soup", "price": 6.5, "allergens": ["milk", "celery"] },
+    { "name": "Smoked mackerel toast", "price": 9, "allergens": ["fish", "gluten"] },
+    { "name": "Beet salad", "price": 8.25, "allergens": [] }
+  ] },
+  { "section": "Sweet", "items": [
+    { "name": "Rhubarb tart", "price": 5.75, "allergens": ["gluten", "milk", "egg"] },
+    { "name": "Affogato", "price": 4.5, "allergens": ["milk"] }
+  ] }
+]

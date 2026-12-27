@@ -1,0 +1,7 @@
+{
+  "repo": "harbor-tools/timelog",
+  "user": "dev-harbor",
+  "workflow": ".github/workflows/ci.yml",
+  "lastNumber": 40,
+  "timing": { "register": 3, "jobs": [8, 20], "polls": 2, "bot": 0 }
+}

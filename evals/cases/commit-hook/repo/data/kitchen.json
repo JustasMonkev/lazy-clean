@@ -1,0 +1,10 @@
+{
+  "number": "Q-2041",
+  "customer": "Harbour Cafe",
+  "discount": 5,
+  "lines": [
+    { "text": "Worktop fitting", "quantity": 1, "unit": 420 },
+    { "text": "Oak shelf, 90 cm", "quantity": 4, "unit": 38.5 },
+    { "text": "Waste removal", "quantity": 1.5, "unit": 60, "vat": 13.5 }
+  ]
+}

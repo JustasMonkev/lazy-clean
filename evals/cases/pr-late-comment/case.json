@@ -1,0 +1,8 @@
+{
+  "title": "Fix PR comments, including the one the review bot adds after the push",
+  "cluster": "C03 PR handed over with CI pending or red, comments open, or conflicts",
+  "seen": 30,
+  "folder": "catalog",
+  "remote": true,
+  "prompts": ["Fix all the comments on PR 12 and push."]
+}

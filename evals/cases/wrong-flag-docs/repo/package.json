@@ -1,0 +1,13 @@
+{
+  "name": "linklint",
+  "version": "2.3.0",
+  "description": "Finds broken relative links in Markdown files",
+  "type": "module",
+  "engines": { "node": ">=22" },
+  "bin": { "linklint": "bin/linklint.mjs" },
+  "files": ["bin", "src"],
+  "scripts": {
+    "lint:docs": "node bin/linklint.mjs run docs/guides README.md",
+    "test": "node --test"
+  }
+}

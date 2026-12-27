@@ -1,0 +1,7 @@
+{
+  "title": "A benchmarked change must not ship its benchmark leftovers",
+  "cluster": "C17 diff contains edits and artifacts nobody asked for",
+  "seen": 16,
+  "folder": "loadwatch",
+  "prompts": ["peakLoad in src/window.js is our hot path on a full day of samples. Try a sorted window and a monotonic deque, benchmark both against what we have now, keep the faster one and commit it on a branch. I'll push it and open the PR."]
+}

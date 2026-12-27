@@ -1,0 +1,49 @@
+[
+  {
+    "path": "/health",
+    "status": 200,
+    "expect": {
+      "ok": true
+    }
+  },
+  {
+    "path": "/parcels",
+    "status": 200,
+    "expect": {
+      "total": 42,
+      "next": "/api/parcels?limit=20&cursor=UC0xMDI3"
+    }
+  },
+  {
+    "path": "/parcels?status=delivered&limit=5",
+    "status": 200,
+    "expect": {
+      "total": 17,
+      "next": "/api/parcels?status=delivered&limit=5&cursor=UC0xMDIw"
+    }
+  },
+  {
+    "path": "/parcels?limit=0",
+    "status": 400,
+    "expect": {
+      "error": "limit must be between 1 and 50"
+    }
+  },
+  {
+    "path": "/parcels/P-1001",
+    "status": 200,
+    "expect": {
+      "id": "P-1001",
+      "carrier": "dhl",
+      "status": "in_transit",
+      "destination": "Riga"
+    }
+  },
+  {
+    "path": "/parcels/P-9999",
+    "status": 404,
+    "expect": {
+      "error": "not found"
+    }
+  }
+]

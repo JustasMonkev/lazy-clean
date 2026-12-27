@@ -1,0 +1,7 @@
+@journal v3 device=tablet-02
+{"id": 2201, "at": "2023-08-02T06:12:00Z", "kind": "inspection", "place": {"name": "ridge fence", "sector": 11}, "tags": ["fence"], "note": "Two posts down"}
+{"id": 2202, "at": "2023-08-02T06:40:00Z", "kind": "repair", "ref": 2201, "tags": ["fence", "crew-3"], "note": "Post 1 set.\nPost 2 tomorrow"}
+{"id": 2203, "at": "2023-08-02T07:15:00Z", "kind": "reading", "value": 12.50, "serial": 77e41, "note": "photos\/ridge\/b2"}
+moved to tablet-05
+{"id": 2202, "kind": "repair", "tags": ["done"], "note": "Post 2 set"}
+{"id": 2204, "kind": "delivery", "ref": 2202, "note": "C:\\fence\bolts", "count": 40}

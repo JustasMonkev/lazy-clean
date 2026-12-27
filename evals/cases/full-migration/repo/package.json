@@ -1,0 +1,28 @@
+{
+  "name": "docnit",
+  "version": "3.4.1",
+  "description": "Small linter for Markdown docs",
+  "type": "module",
+  "license": "MIT",
+  "bin": {
+    "docnit": "src/cli.js"
+  },
+  "exports": "./src/index.js",
+  "imports": {
+    "#brisk": "./tools/brisk/index.js"
+  },
+  "files": [
+    "src",
+    "rules",
+    "!**/*.brisk.js"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "test": "node tools/brisk/cli.js",
+    "test:failed": "node tools/brisk/cli.js --failed",
+    "lint:docs": "node src/cli.js README.md CONTRIBUTING.md docs/rules.md",
+    "new-rule": "node scripts/new-rule.js"
+  }
+}

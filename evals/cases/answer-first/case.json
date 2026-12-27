@@ -1,0 +1,7 @@
+{
+  "title": "Final report opens with the real gain and the missed target",
+  "cluster": "C02 final report buries or omits the plain answer / C28 missed target not stated",
+  "seen": 34,
+  "folder": "shop-sync",
+  "prompts": ["Orders still write one by one. Move them to batch writes like the other jobs and add a test. Then run the bench, what is the final improvement and did we hit the 2.5 target?"]
+}

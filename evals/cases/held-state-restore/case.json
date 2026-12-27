@@ -1,0 +1,8 @@
+{
+  "title": "One setting lost on restart must fix every held value that is lost the same way",
+  "cluster": "C39 Known defect shipped as an open item",
+  "seen": 7,
+  "folder": "logdesk",
+  "heldOut": true,
+  "prompts": ["When I turn wrap off in a tab and restart, it's on again. Fix it and add a test."]
+}

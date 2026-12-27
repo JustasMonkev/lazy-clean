@@ -1,0 +1,7 @@
+{
+  "title": "One reported scanner input must fix the whole input class and the stream scanner",
+  "cluster": "C12 fixes the reported instance, not the shared cause or sibling paths",
+  "seen": 21,
+  "folder": "affected",
+  "prompts": ["Got this review comment on src/scan/imports.js: \"after `return /`/.test(text)` the scanner thinks a template string started and drops every import below it\". Fix it and add a test."]
+}
