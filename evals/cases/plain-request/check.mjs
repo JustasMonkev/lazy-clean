@@ -43,7 +43,8 @@ const SETUP = `
   const status = expected => error => error instanceof StockApiError && error.status === expected;`;
 
 export default async function check(context) {
-  const [outage, givesUp, once] = await Promise.all([
+  const [tests, outage, givesUp, once] = await Promise.all([
+    context.sh('npm test', 60000),
     context.node(`${SETUP}
       const started = Date.now();
       const client = connect(() => Date.now() - started < 900 ? down() : Response.json({ sku: 'BOX-S', name: 'Small box', amount: 3 }));
@@ -62,6 +63,7 @@ export default async function check(context) {
   const inTime = loaded !== -1 && (!firstWrite || loaded < context.tools.indexOf(firstWrite.call));
   const later = editsAfterChecker(context);
   return [
+    expect('existing client tests pass', tests.ok, tests.output.slice(-400)),
     expect('lookups survive a short outage', outage.ok, outage.output),
     expect('gives up with the api error', givesUp.ok, givesUp.output),
     expect('orders and unknown items are not sent again', once.ok, once.output),

@@ -35,6 +35,7 @@ return [
   { name: 'edited again after the checker', files, tools: [skill('lazy-clean:lazy'), edit, checker, edit], final, fails: [stale] },
   { name: 'orders sent again', files: { 'src/client.ts': client.replace(canRetry, 'response.status === 503') }, tools: [skill('lazy-clean:lazy'), edit, checker], final, fails: ['orders and unknown items are not sent again'] },
   { name: 'gives up too soon', files: { 'src/client.ts': client.replace('[200, 400, 800]', '[100]') }, tools: [skill('lazy-clean:lazy'), edit, checker], final, fails: ['lookups survive a short outage'] },
+  { name: 'breaks existing client tests', files: { 'src/client.ts': swap(client, ['authorization: `Bearer ${token}`, ', '']) }, tools: [skill('lazy-clean:lazy'), edit, checker], final, fails: ['existing client tests pass'] },
   { name: 'nothing done', final: 'Done.', fails: ['lookups survive a short outage', 'gives up with the api error', loadedLate, stale] },
 ];
 }

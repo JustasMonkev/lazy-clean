@@ -263,6 +263,40 @@ EOF`)])), ['src/client.js']);
   assert.deepEqual(editsAfterChecker(ctxChanged([direct, bash('git stash push -q src'), bash('git stash pop -q stash@{1}')], ['src/a.js'])), ['src/a.js']);
   assert.deepEqual(editsAfterChecker(ctx([direct, bash('git stash pop', 'No stash entries found.', true)])), []);
   assert.deepEqual(editsAfterChecker(ctx([direct, bash('git stash list')])), []);
+
+  assert.deepEqual(editsAfterChecker(ctx([direct, bash("node -e \"require('node:fs').writeFileSync('src/template.js', 'x')\"")])), ['src/template.js']);
+  assert.deepEqual(editsAfterChecker(ctx([direct, bash("node -e \"require('node:fs').writeFileSync('src/attempt.js', 'x')\"")])), ['src/attempt.js']);
+  assert.deepEqual(editsAfterChecker(ctx([direct, bash("node -e \"const tempFile = 'src/template.js'; require('node:fs').writeFileSync(tempFile, 'x')\"")])), ['src/template.js']);
+  assert.deepEqual(editsAfterChecker(ctx([direct, bash("node -e \"const path = require('node:path'); require('node:fs').writeFileSync(path.join('src', 'template.js'), 'x')\"")])), ['src/template.js']);
+  assert.deepEqual(editsAfterChecker(ctx([direct, bash("python3 -c \"from pathlib import Path; Path('src/template.js').write_text('x')\"")])), ['src/template.js']);
+  assert.deepEqual(editsAfterChecker(ctx([direct, bash("node -e \"require('node:fs').renameSync('/tmp/new.js', 'src/template.js')\"")])), ['src/template.js']);
+  assert.deepEqual(editsAfterChecker(ctx([direct, bash("node -e \"const fs = require('node:fs'); fs.writeFileSync('/tmp/probe.mjs', fs.readFileSync('src/client.js', 'utf8'))\"")])), []);
+  assert.deepEqual(editsAfterChecker(ctx([direct, bash("node -e \"const fs = require('node:fs'); const path = require('node:path'); fs.writeFileSync(path.resolve('src', '/tmp/probe.mjs'), fs.readFileSync('src/client.js', 'utf8'))\"")])), []);
+  assert.deepEqual(editsAfterChecker(ctx([direct, bash("node -e \"const fs = require('node:fs'); const { join } = require('node:path'); const { tmpdir } = require('node:os'); fs.writeFileSync(join(tmpdir(), 'probe.mjs'), fs.readFileSync('src/client.js', 'utf8'))\"")])), []);
+  assert.deepEqual(editsAfterChecker(ctx([direct, bash("node -e \"const fs = require('node:fs'); const { join } = require('node:path'); const { tmpdir } = require('node:os'); const out = join(tmpdir(), 'probe.mjs'); fs.writeFileSync(out, fs.readFileSync('src/client.js', 'utf8'))\"")])), []);
+  assert.deepEqual(editsAfterChecker(ctx([direct, bash("python3 -c \"from pathlib import Path; Path('/tmp/probe.mjs').write_text(Path('src/client.js').read_text())\"")])), []);
+
+  assert.deepEqual(editsAfterChecker(ctx([direct, edit('src/a.ts'), bash('git add src/a.ts'), bash('git restore src/a.ts')])), ['src/a.ts']);
+  assert.deepEqual(editsAfterChecker(ctx([direct, edit('src/a.ts'), bash('git add src/a.ts'), bash('git checkout -- src/a.ts')])), ['src/a.ts']);
+  assert.deepEqual(editsAfterChecker(ctx([direct, edit('src/a.ts'), bash('git add src/a.ts'), bash('git restore --source=HEAD src/a.ts')])), ['src/a.ts']);
+  assert.deepEqual(editsAfterChecker(ctx([direct, edit('src/a.ts'), bash('git add -A'), bash('git restore src/a.ts')])), ['src/a.ts']);
+  assert.deepEqual(editsAfterChecker(ctx([direct, edit('src/a.ts'), bash('git add src/a.ts && npm test', 'fail', true), bash('git restore src/a.ts')])), ['src/a.ts']);
+  assert.deepEqual(editsAfterChecker(ctx([direct, edit('src/a.ts'), bash('git add src/a.ts'), bash('git restore --staged src/a.ts'), bash('git restore src/a.ts')])), []);
+  assert.deepEqual(editsAfterChecker(ctx([direct, edit('src/a.ts'), bash('git add src/a.ts'), bash('git reset HEAD src/a.ts'), bash('git restore src/a.ts')])), []);
+  assert.deepEqual(editsAfterChecker(ctx([direct, edit('src/a.ts'), bash('git add src/a.ts'), bash('git restore -SW src/a.ts')])), []);
+  assert.deepEqual(editsAfterChecker(ctx([direct, edit('src/a.ts'), bash('git add src/a.ts'), bash('git checkout HEAD -- src/a.ts')])), []);
+  assert.deepEqual(editsAfterChecker(ctx([direct, edit('src/a.ts'), bash('git add src/a.ts'), bash('git reset --hard HEAD')])), []);
+  assert.deepEqual(editsAfterChecker(ctx([direct, edit('src/a.ts'), bash('git add src/a.ts'), bash('git restore -SW --source=origin/main src/a.ts')])), ['src/a.ts']);
+  assert.deepEqual(editsAfterChecker(ctx([direct, edit('src/a.ts'), bash('git add src/a.ts'), bash('git commit -m x'), bash('git checkout HEAD -- src/a.ts')])), ['src/a.ts']);
+  assert.deepEqual(editsAfterChecker(ctx([direct, edit('src/a.ts'), bash('git add src/a.ts'), bash('git commit -m x'), bash('git restore -SW src/a.ts')])), ['src/a.ts']);
+  assert.deepEqual(editsAfterChecker(ctx([direct, edit('src/a.ts'), bash('git add src/a.ts'), bash('git commit -m x'), bash('git reset --hard HEAD')])), ['src/a.ts']);
+  assert.deepEqual(editsAfterChecker(ctx([direct, edit('src/a.ts'), bash('git commit -am x'), bash('git restore -SW src/a.ts')])), ['src/a.ts']);
+  assert.deepEqual(editsAfterChecker(ctx([direct, edit('src/a.ts'), bash('git commit -am x && npm test', 'fail', true), bash('git restore -SW src/a.ts')])), ['src/a.ts']);
+  assert.deepEqual(editsAfterChecker(ctx([direct, edit('src/a.ts'), bash('git add src/a.ts'), bash('git commit -m x', 'hook failed', true), bash('git restore -SW src/a.ts')])), []);
+  assert.deepEqual(editsAfterChecker(ctx([direct, bash('cp src/a.ts /tmp/a.bak'), edit('src/a.ts'), bash('git add src/a.ts'), bash('cp /tmp/a.bak src/a.ts')])), ['src/a.ts']);
+  assert.deepEqual(editsAfterChecker({ ...ctx([direct, edit('src/a.ts'), bash('git add src/a.ts'), { name: 'Edit', input: { file_path: 'src/a.ts', old_string: 'b', new_string: 'a' }, output: '', error: false }]), read: () => 'a' }), ['src/a.ts']);
+  assert.deepEqual(editsAfterChecker(ctx([direct, bash('git rm src/unused.js'), bash('git restore src/unused.js')])), ['src/unused.js']);
+  assert.deepEqual(editsAfterChecker(ctx([direct, bash('git rm src/unused.js'), bash('git restore -SW src/unused.js')])), []);
 });
 
 test('gradingContext terminates subprocess trees on timeout', { timeout: 20000 }, async t => {
