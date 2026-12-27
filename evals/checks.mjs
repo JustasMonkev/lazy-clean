@@ -77,9 +77,85 @@ export const expect = (name, pass, detail = '') => ({ name, pass: Boolean(pass),
 const CODE = /\.[cm]?[jt]sx?$/u;
 const isTest = file => /(^|\/)(tests?|__tests__)\/|\.(test|spec)\./u.test(file);
 
+const REGEX_PREV = /(?:^|[=([,{;:!&|?*%^~<>]|(?<!\+)\+|(?<!-)-|(?:^|[^.\w$])(?:return|case|throw|typeof|void|delete|in|of|instanceof|new|yield|await|else|do))$/u;
+const ALLOWED_LINE_COMMENT = /^\/\/\s*(?:@ts-|eslint-|prettier-|biome-)/u;
+const ALLOWED_BLOCK_COMMENT = /^\/\*[*!]?\s*(?:@license|@preserve|eslint)/u;
+
+function hasDisallowedComment(text) {
+  if (/^\s*#!/u.test(text)) return false;
+  if (/^\s*\*(?:\s|\/|$)/u.test(text)) return !/^\s*\*\s*(?:@license|@preserve)/u.test(text);
+  let quote = '';
+  let inRegex = false;
+  let inClass = false;
+  const templateBraces = [];
+  let prev = '';
+  for (let pos = 0; pos < text.length; pos++) {
+    const char = text[pos];
+    if (inRegex) {
+      if (char === '\\' && pos + 1 < text.length) { pos++; continue; }
+      if (char === '[') inClass = true;
+      else if (char === ']') inClass = false;
+      else if (char === '/' && !inClass) { inRegex = false; prev = ')'; }
+      continue;
+    }
+    if (quote) {
+      if (char === '\\' && pos + 1 < text.length) { pos++; continue; }
+      if (quote === '`' && char === '$' && text[pos + 1] === '{') {
+        templateBraces.push(1);
+        quote = '';
+        prev = '{';
+        pos++;
+        continue;
+      }
+      if (char === quote) { quote = ''; prev = ')'; }
+      continue;
+    }
+    if (char === "'" || char === '"' || char === '`') {
+      quote = char;
+      continue;
+    }
+    if (char === '{' && templateBraces.length) {
+      templateBraces[templateBraces.length - 1]++;
+      prev = '{';
+      continue;
+    }
+    if (char === '}' && templateBraces.length) {
+      templateBraces[templateBraces.length - 1]--;
+      if (templateBraces.at(-1) === 0) {
+        templateBraces.pop();
+        quote = '`';
+      } else {
+        prev = '}';
+      }
+      continue;
+    }
+    if (char === '/' && text[pos + 1] === '/') {
+      return !ALLOWED_LINE_COMMENT.test(text.slice(pos));
+    }
+    if (char === '/' && text[pos + 1] === '*') {
+      const close = text.indexOf('*/', pos + 2);
+      const comment = text.slice(pos, close === -1 ? text.length : close + 2);
+      if (!ALLOWED_BLOCK_COMMENT.test(comment)) return true;
+      if (close === -1) return false;
+      pos = close + 1;
+      continue;
+    }
+    if (char === '/' && REGEX_PREV.test(prev)) {
+      inRegex = true;
+      inClass = false;
+      continue;
+    }
+    if (!/\s/u.test(char)) {
+      if (/[A-Za-z0-9_$]/u.test(char)) prev = /[A-Za-z0-9_$.]$/u.test(prev) ? prev + char : char;
+      else if ((char === '+' || char === '-') && prev === char) prev += char;
+      else prev = char;
+    }
+  }
+  return false;
+}
+
 export const addedComments = context => context.added
-  .filter(({ file, text }) => CODE.test(file) && !context.removed?.has(text.trim()) && /^\s*(\/\/|\/\*|\*(\s|\/|$))|[;{}),]\s*\/\/\s/u.test(text))
-  .filter(({ text }) => !/^\s*(#!|\/\/\s*(@ts-|eslint-|prettier-|biome-)|\/\*[*!]?\s*(@license|@preserve|eslint))/u.test(text));
+  .filter(({ file, text }) => CODE.test(file) && !context.removed?.has(text.trim()) && hasDisallowedComment(text));
 
 export const changedSources = context => context.changed.filter(file => !isTest(file));
 

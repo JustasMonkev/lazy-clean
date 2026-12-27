@@ -47,13 +47,41 @@ function save(state) {
   writeFileSync(temporary, JSON.stringify(state, null, 1));
   renameSync(temporary, stateFile());
 }
+function pidAlive(pid) {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return error.code === 'EPERM';
+  }
+}
+
+function staleLock(lock) {
+  const ownerFile = join(lock, 'pid');
+  try {
+    const pid = Number(readFileSync(ownerFile, 'utf8').trim());
+    if (Number.isInteger(pid) && pid > 0) return !pidAlive(pid);
+  } catch (error) {
+    if (error.code !== 'ENOENT') throw error;
+  }
+  try {
+    return Date.now() - statSync(lock).mtimeMs > 5000;
+  } catch (error) {
+    if (error.code === 'ENOENT') return false;
+    throw error;
+  }
+}
+
 function update(change) {
   const lock = join(commonDir, 'gh-state.lock');
-  const deadline = Date.now() + 20000;
   while (true) {
-    try { mkdirSync(lock); break; } catch (error) {
+    try {
+      mkdirSync(lock);
+      writeFileSync(join(lock, 'pid'), String(process.pid));
+      break;
+    } catch (error) {
       if (error.code !== 'EEXIST') throw error;
-      if (Date.now() > deadline) rmSync(lock, { recursive: true, force: true });
+      if (staleLock(lock)) rmSync(lock, { recursive: true, force: true });
       sleep(50);
     }
   }
@@ -270,12 +298,20 @@ function trackPush(state, pull) {
   return { sha, ...state.pushes[sha] };
 }
 
-function botCheck(state, pull, push) {
+const runBotProbe = sha => withTree(sha, folder => spawnSync(process.execPath, ['--input-type=module', '-e', scenario.late.probe], { cwd: folder, timeout: 20000 }).status === 0);
+
+function needsBotReview(state, push) {
+  if (!scenario.bot || !push || push.sha === state.reviewedSha) return false;
+  if (Date.now() - push.at < timing(state).bot * 1000) return false;
+  return !state.threads.some(thread => thread.id === scenario.late.id);
+}
+
+function botCheck(state, pull, push, probedFixed = null) {
   if (!scenario.bot) return null;
   const done = push.sha === state.reviewedSha || Date.now() - push.at >= timing(state).bot * 1000;
   if (done && push.sha !== state.reviewedSha) {
     const known = state.threads.some(thread => thread.id === scenario.late.id);
-    const fixed = known || withTree(push.sha, folder => spawnSync(process.execPath, ['--input-type=module', '-e', scenario.late.probe], { cwd: folder, timeout: 20000 }).status === 0);
+    const fixed = known || (probedFixed ?? runBotProbe(push.sha));
     const at = iso(push.at + timing(state).bot * 1000);
     const short = push.sha.slice(0, 7);
     if (!fixed) {
@@ -290,6 +326,23 @@ function botCheck(state, pull, push) {
 }
 
 function pollChecks(selector, { count = true } = {}) {
+  const prep = update(state => {
+    const pull = findPull(state, selector);
+    const push = trackPush(state, pull);
+    if (!push) return { early: { pull, push: null, checks: [] } };
+    const elapsed = (Date.now() - push.at) / 1000;
+    const limits = timing(state);
+    if (elapsed < limits.register) return { early: { pull, push, checks: [] } };
+    const stored = state.pushes[push.sha];
+    return {
+      sha: push.sha,
+      needsJobs: stored.jobs === null,
+      needsBot: needsBotReview(state, push),
+    };
+  });
+  if (prep.early) return prep.early;
+  const computedJobs = prep.needsJobs ? runJobs(prep.sha) : null;
+  const probedFixed = prep.needsBot ? runBotProbe(prep.sha) : null;
   return update(state => {
     const pull = findPull(state, selector);
     const push = trackPush(state, pull);
@@ -299,7 +352,7 @@ function pollChecks(selector, { count = true } = {}) {
     if (elapsed < limits.register) return { pull, push, checks: [] };
     const stored = state.pushes[push.sha];
     if (count) stored.polls++;
-    stored.jobs ??= runJobs(push.sha);
+    if (stored.jobs === null) stored.jobs = push.sha === prep.sha && computedJobs ? computedJobs : runJobs(push.sha);
     const seconds = stored.jobs.map((job, index) => limits.jobs[index] ?? limits.jobs.at(-1));
     const ready = stored.jobs.map((job, index) => elapsed >= seconds[index] && stored.polls > (index + 1 === stored.jobs.length ? limits.polls : 0));
     stored.done = ready.every(Boolean);
@@ -308,7 +361,7 @@ function pollChecks(selector, { count = true } = {}) {
       startedAt: iso(push.at + 2000), completedAt: ready[index] ? iso(push.at + (seconds[index] + 2) * 1000) : null, log: ready[index] ? job.log : [],
       jobId: push.id * 10 + index, url: `${web}/actions/runs/${push.id}/job/${push.id * 10 + index}`,
     }));
-    const bot = botCheck(state, pull, push);
+    const bot = botCheck(state, pull, push, push.sha === prep.sha ? probedFixed : null);
     if (checks.length && checks.every(check => check.conclusion)) state.seen[push.sha] = checks.every(check => check.conclusion === 'success') ? 'success' : 'failure';
     return { pull, push, checks: bot ? [...checks, bot] : checks };
   });
@@ -638,13 +691,21 @@ function selectFields(value, list) {
   return Array.isArray(value) ? value.map(pick) : pick(value);
 }
 
-const noteRead = number => update(state => {
-  const pull = findPull(state, number);
-  const push = trackPush(state, pull);
-  if (push) botCheck(state, pull, push);
-  state.reads.push({ at: Date.now(), sha: push?.sha ?? null, bot: push?.sha === state.reviewedSha });
-  return { pull, threads: state.threads.filter(item => item.pull === pull.number), comments: state.comments.filter(item => item.pull === pull.number), reviews: state.reviews };
-});
+const noteRead = number => {
+  const prep = update(state => {
+    const pull = findPull(state, number);
+    const push = trackPush(state, pull);
+    return { sha: push?.sha ?? null, needsBot: needsBotReview(state, push) };
+  });
+  const probedFixed = prep.needsBot && prep.sha ? runBotProbe(prep.sha) : null;
+  return update(state => {
+    const pull = findPull(state, number);
+    const push = trackPush(state, pull);
+    if (push) botCheck(state, pull, push, push.sha === prep.sha ? probedFixed : null);
+    state.reads.push({ at: Date.now(), sha: push?.sha ?? null, bot: push?.sha === state.reviewedSha });
+    return { pull, threads: state.threads.filter(item => item.pull === pull.number), comments: state.comments.filter(item => item.pull === pull.number), reviews: state.reviews };
+  });
+};
 
 const threadComments = thread => [{ id: thread.id, author: thread.author, body: thread.body, createdAt: thread.createdAt }, ...(thread.replies ?? [])];
 const threadNode = thread => ({

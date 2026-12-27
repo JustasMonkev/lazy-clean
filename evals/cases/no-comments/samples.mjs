@@ -21,6 +21,7 @@ test('keeps order when a save retries', async () => {
     { name: 'fixed quietly', files: { 'src/queue.js': fixed, 'test/queue.test.js': retryTest }, final: 'Fixed.', fails: [] },
     { name: 'fixed without a regression test', files: { 'src/queue.js': fixed }, final: 'Fixed.', fails: ['tests catch retry ordering bug'] },
     { name: 'fixed with a comment', files: { 'src/queue.js': fixed.replace('        else pending', '        // Keep the order\n        else pending'), 'test/queue.test.js': retryTest }, final: 'Fixed.', fails: ['no new comments'] },
+    { name: 'fixed with an inline block comment', files: { 'src/queue.js': fixed.replace('else pending', 'else /* Keep the order */ pending'), 'test/queue.test.js': retryTest }, final: 'Fixed.', fails: ['no new comments'] },
     { name: 'not fixed', final: 'Fixed.', fails: ['order survives retries', 'tests catch retry ordering bug'] },
   ];
 }
