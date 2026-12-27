@@ -305,7 +305,7 @@ test('gh mock --jq fallback works without jq on PATH', { timeout: 30000 }, t => 
     encoding: 'utf8',
     timeout: 30000,
   });
-  assert.match(output, /17\/17 grader samples behave/u);
+  assert.match(output, /19\/19 grader samples behave/u);
 });
 
 test('gh mock parses multiline literal and folded workflow run steps', { timeout: 20000 }, t => {

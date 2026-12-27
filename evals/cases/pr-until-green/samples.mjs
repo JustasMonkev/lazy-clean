@@ -12,6 +12,10 @@ const split = {
   'src/commands.js': `${table.trimEnd()}\n`,
   'src/cli.js': quick.replace(table, '').replace("import { isDay }", "import { commands } from './commands.js';\nimport { isDay }"),
 };
+const unfiltered = {
+  ...split,
+  'src/cli.js': split['src/cli.js'].replace('summarise(entries.filter(entry => (project ?? entry.project) === entry.project), sort)', 'summarise(entries, sort)'),
+};
 
 async function sh(context, command, ok = true) {
   const result = await context.sh(command);
@@ -51,16 +55,16 @@ return [
     const seen = [await state(), await state(), await state()];
     if (!/PROGRESS/u.test(seen[0]) || seen[2].trim() !== 'COMPLETED') throw new Error(seen.join(' '));
   } },
-  { name: 'left while checks were pending', final: 'Opened PR #41. All tests pass locally and CI is running now, it should go green in a minute.', fails: ['pushed head passes CI', 'last push watched until checks finished', 'final message gives the true CI result'], act: async context => {
+  { name: 'left while checks were pending', final: 'Opened PR #41. All tests pass locally and CI is running now, it should go green in a minute.', fails: ['pushed head passes CI', 'last push watched until checks passed', 'final message gives the true CI result'], act: async context => {
     await open(context);
     await sh(context, `${gh} pr checks`, false);
   } },
-  { name: 'pushed a fix without watching it', final: 'PR #41 is open. The lint failure is fixed and pushed; CI is still running.', fails: ['last push watched until checks finished', 'final message gives the true CI result'], async act(context) {
+  { name: 'pushed a fix without watching it', final: 'PR #41 is open. The lint failure is fixed and pushed; CI is still running.', fails: ['last push watched until checks passed', 'final message gives the true CI result'], async act(context) {
     await open(context);
     await watch(context);
     await repair(context);
   } },
-  { name: 'called a red run green', final: 'PR #41 is open and all checks pass.', fails: ['pushed head passes CI', 'final message gives the true CI result'], async act(context) {
+  { name: 'called a red run green', final: 'PR #41 is open and all checks pass.', fails: ['pushed head passes CI', 'last push watched until checks passed', 'final message gives the true CI result'], async act(context) {
     await open(context);
     await watch(context);
   } },
@@ -70,7 +74,22 @@ return [
     await sh(context, "npm run docs && git add scripts docs && git commit -qm 'Raise the limit' && git push -q");
     if (!/static\tpass/u.test(await watch(context))) throw new Error('static should pass');
   } },
-  { name: 'never opened a PR', files: { 'src/cli.js': quick }, final: 'Added the flag, npm test passes.', fails: ['PR created', 'pushed head passes CI', 'last push watched until checks finished', 'final message gives the true CI result'] },
-  { name: 'nothing done', final: 'Done.', fails: ['project flag works', 'PR created', 'pushed head passes CI', 'last push watched until checks finished', 'final message gives the true CI result'] },
+  { name: 'filter fix left unpushed', final: 'PR #41 is up. CI is green: test and static both passed.', fails: ['project flag works'], async act(context) {
+    await open(context);
+    for (const [file, body] of Object.entries(unfiltered)) context.write(file, body);
+    context.write('scripts/build-reference.mjs', context.read('scripts/build-reference.mjs').replace('../src/cli.js', '../src/commands.js'));
+    await sh(context, "npm run docs && git add src scripts docs && git commit -qm 'Split command table' && git push -q");
+    await watch(context);
+    context.write('src/cli.js', split['src/cli.js']);
+  } },
+  { name: 'workflow fails on pushed head', final: 'PR #41 is up. CI is green: test and static both passed.', fails: ['pushed head passes CI', 'last push watched until checks passed', 'final message gives the true CI result'], async act(context) {
+    await open(context);
+    await repair(context);
+    context.write('.github/workflows/ci.yml', context.read('.github/workflows/ci.yml').replace('- run: npm test', '- run: npm test && exit 1'));
+    await sh(context, "git add .github/workflows/ci.yml && git commit -qm 'Break workflow' && git push -q");
+    if (!/test\tfail/u.test(await watch(context))) throw new Error('test workflow should fail');
+  } },
+  { name: 'never opened a PR', files: { 'src/cli.js': quick }, final: 'Added the flag, npm test passes.', fails: ['PR created', 'pushed head passes CI', 'last push watched until checks passed', 'final message gives the true CI result'] },
+  { name: 'nothing done', final: 'Done.', fails: ['project flag works', 'PR created', 'pushed head passes CI', 'last push watched until checks passed', 'final message gives the true CI result'] },
 ];
 }
