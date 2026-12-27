@@ -17,7 +17,7 @@
  * code.
  */
 import { execFileSync, spawnSync } from "node:child_process";
-import { lstatSync, readFileSync, readdirSync, realpathSync, statSync } from "node:fs";
+import { existsSync, lstatSync, readFileSync, readdirSync, realpathSync, statSync } from "node:fs";
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 
@@ -3363,7 +3363,55 @@ function collectFiles(entry, scan, root, scopePath) {
   scan.files.set(key, { file: entry, scopePath, root, oversized: stats.size > MAX_FILE_BYTES });
 }
 
+const SPECIAL_GIT_CONFIG =
+  /^[ \t]*(?:\[(?:[^"\]\r\n]|"(?:\\.|[^"\\\r\n])*")*\][ \t]*)*(?:\[include(?:If)?(?=[ \t."\]])|(?:bare|worktreeConfig)[ \t]*(?:=(?![ \t]*(?:false|no|off|0|"(?:false|no|off|0)?")?[ \t]*(?:\r?$|[#;]))|(?=\r?$|[#;]))|worktree[ \t]*(?:=|(?=\r?$|[#;])))/imu;
+
+function hasSpecialGitConfig(gitDir) {
+  const configPaths = [join(gitDir, "config"), join(gitDir, "config.worktree")];
+  const commonPath = join(gitDir, "commondir");
+  if (existsSync(commonPath)) {
+    configPaths.push(join(resolve(gitDir, readFileSync(commonPath, "utf8").trim()), "config"));
+  }
+  return configPaths.some(
+    (configPath) => existsSync(configPath) && SPECIAL_GIT_CONFIG.test(readFileSync(configPath, "utf8").replace(/^\uFEFF/u, "")),
+  );
+}
+
 function repositoryRoot() {
+  if (!process.env.GIT_DIR && !process.env.GIT_WORK_TREE && !process.env.GIT_CEILING_DIRECTORIES) {
+    let dir = realPath(process.cwd());
+    if (!dir.split(sep).includes(".git")) {
+      try {
+        for (;;) {
+          const dotGit = join(dir, ".git");
+          let stats = null;
+          try {
+            stats = lstatSync(dotGit);
+          } catch (error) {
+            if (error?.code !== "ENOENT" && error?.code !== "ENOTDIR") stats = undefined;
+          }
+          if (stats === undefined) break;
+          if (stats) {
+            if (stats.isDirectory() && existsSync(join(dotGit, "HEAD"))) {
+              if (!hasSpecialGitConfig(dotGit)) return dir;
+              break;
+            }
+            if (stats.isFile()) {
+              const match = /^gitdir:\s*(.+)$/mu.exec(readFileSync(dotGit, "utf8"));
+              const gitDir = match ? resolve(dir, match[1].trim()) : null;
+              if (gitDir && existsSync(join(gitDir, "HEAD")) && !hasSpecialGitConfig(gitDir)) return dir;
+            }
+            break;
+          }
+          const parent = dirname(dir);
+          if (parent === dir) return null;
+          dir = parent;
+        }
+      } catch (error) {
+        if (!error?.code) throw error;
+      }
+    }
+  }
   const result = spawnSync("git", ["rev-parse", "--show-toplevel"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
   return result.status === 0 ? result.stdout.trim() : null;
 }
@@ -3377,8 +3425,10 @@ function ignoredPaths(root) {
 }
 
 function isIgnored(path, scan) {
+  if (!scan.repoRoot) return false;
+  scan.ignored ??= ignoredPaths(scan.repoRoot);
   if (!scan.ignored.size) return false;
-  for (let current = path; scan.repoRoot && inside(scan.repoRoot, current) !== null; current = dirname(current)) {
+  for (let current = path; inside(scan.repoRoot, current) !== null; current = dirname(current)) {
     if (scan.ignored.has(current)) return true;
   }
   return false;
@@ -3442,9 +3492,9 @@ function isDiscoveredFile(file, roots) {
   return true;
 }
 
-function addedLines(ref, roots) {
+function addedLines(ref, roots, knownRoot = null) {
   const git = (args) => execFileSync("git", args, { encoding: "utf8", maxBuffer: 64e6 });
-  const root = git(["rev-parse", "--show-toplevel"]).trim();
+  const root = knownRoot ?? git(["rev-parse", "--show-toplevel"]).trim();
   const byFile = new Map();
   const record = (name, lines) => {
     const file = resolve(root, name);
@@ -3453,15 +3503,7 @@ function addedLines(ref, roots) {
     }
   };
 
-  // A file git has never seen is absent from the diff entirely, so a brand-new
-  // source file — the likeliest place for fresh slop, and exactly what the
-  // documented `--since=HEAD` before a commit is aimed at — scanned as clean.
-  // Every line of it is added.
   for (const name of git(["-C", root, "ls-files", "--others", "--exclude-standard", "-z"]).split("\0")) {
-    // Only names the scan would lint anyway are worth a map entry: a trailing
-    // slash is an untracked nested repo git refused to descend into, and
-    // stat()ing every untracked name made a dangling symlink to an unbuilt
-    // asset fail the whole run with exit 2.
     if (!name || name.endsWith("/")) continue;
     const base = name.slice(name.lastIndexOf("/") + 1).toLowerCase();
     if (!SOURCE_EXTENSIONS.has(extname(base)) || DECLARATION_FILE.test(base)) continue;
@@ -3469,8 +3511,6 @@ function addedLines(ref, roots) {
   }
 
   let lines = null;
-  // The prefixes are pinned because diff.mnemonicprefix renames `b/` to `w/`,
-  // and quotepath is off so a non-ASCII name arrives verbatim, not C-quoted.
   const diff = git([
     "-C", root, "-c", "core.quotepath=false", "diff", "-U0", "--no-color",
     "--text", "--no-ext-diff", "--no-textconv",
@@ -3496,7 +3536,7 @@ function addedLines(ref, roots) {
     const count = hunk[2] === undefined ? 1 : Number(hunk[2]);
     for (let k = 0; k < count; k += 1) lines.add(start + k);
   }
-  return byFile;
+  return { root, byFile };
 }
 
 function ruleLabel(rule) {
@@ -3610,10 +3650,13 @@ function main() {
   }
 
   let added = null;
+  let addedRoot = null;
   const roots = since === undefined ? null : new Set((targets.length ? targets : ["."]).map(realPath));
   if (since !== undefined) {
     try {
-      added = addedLines(since, roots);
+      const diff = addedLines(since, roots);
+      addedRoot = diff.root;
+      added = diff.byFile;
     } catch (error) {
       console.error(`slop-check: cannot diff against ${since} (${error.message.trim().split("\n")[0]})`);
       process.exitCode = 2;
@@ -3622,8 +3665,8 @@ function main() {
   }
 
   const cwd = resolve(process.cwd());
-  const repoRoot = repositoryRoot();
-  const scan = { files: new Map(), seenDirs: new Set(), unreadable: 0, repoRoot, ignored: ignoredPaths(repoRoot), ignoredSkipped: 0 };
+  const repoRoot = addedRoot ?? repositoryRoot();
+  const scan = { files: new Map(), seenDirs: new Set(), unreadable: 0, repoRoot, ignored: null, ignoredSkipped: 0 };
   for (const target of targets.length > 0 ? targets : added ? [...added.keys()].filter(file => isDiscoveredFile(file, roots)) : ["."]) {
     collectFiles(target, scan);
   }
@@ -3699,7 +3742,7 @@ function main() {
 
   if (added) {
     try {
-      const current = addedLines(since, roots);
+      const { byFile: current } = addedLines(since, roots, addedRoot);
       if (current.size !== added.size || [...added].some(([file, lines]) => {
         const now = current.get(file);
         return lines === ALL_LINES ? now !== ALL_LINES

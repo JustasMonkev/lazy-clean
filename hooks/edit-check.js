@@ -9,6 +9,7 @@ const { readHookInput } = require('./lazy-input');
 
 const CHECKER = path.join(__dirname, '..', 'skills', 'slop-check', 'scripts', 'check.mjs');
 const EXTS = new Set(['.ts', '.tsx', '.mts', '.cts', '.js', '.jsx', '.mjs', '.cjs']);
+const DECLARATION_FILE = /\.d\.[cm]?ts$/iu;
 // Rules can carry startLine/endLine evidence beyond their diagnostic anchor.
 // Comment rules do not: a multi-line comment still reports at its `/**`,
 // and no-restating-comments reports at the comment above the code it restates,
@@ -121,10 +122,9 @@ function report(context) {
 }
 
 function check(data) {
-  // A malformed tool payload (data === null) cannot identify a file to check.
   const toolInput = data?.tool_input || {};
   const file = toolInput.file_path;
-  if (typeof file !== 'string' || !EXTS.has(path.extname(file).toLowerCase())) return;
+  if (typeof file !== 'string' || !EXTS.has(path.extname(file).toLowerCase()) || DECLARATION_FILE.test(file)) return;
   try {
     // maxBuffer: the default 1MB is ~3,000 findings of JSON. Overrunning it
     // ends the child with a null status, which read as "the checker broke" and
