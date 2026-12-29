@@ -73,10 +73,12 @@ limit instead of inventing a tautology or claiming automation passed.
 The guided workflow runs [lazy-quality-review](../lazy-quality-review/SKILL.md)
 for task-owned added/changed tests, not a whole-suite audit. Preserve useful
 assertions; do not weaken expectations to hide a production bug.
-Mutation work is optional when existing red-green checks already prove the risky
-regression; otherwise meaningful mutation evidence can help. Use
-[lazy-mutation](../lazy-mutation/SKILL.md) for the scoped, isolated challenge;
-never add a dependency for it. Keep tests that catch real regressions.
+Evaluate red-green evidence per behavior, not per diff. Mutation work is
+optional when existing checks already demonstrate the relevant failure.
+Otherwise, for high-risk behavior the change must preserve, use a known broken
+version or [lazy-mutation](../lazy-mutation/SKILL.md) in isolation. Verify that
+the intended assertion fails for the expected reason. Never add a dependency
+for this. Keep tests that catch real regressions.
 
 For TS/JS changes run from the target repo root, even after edit hooks:
 
