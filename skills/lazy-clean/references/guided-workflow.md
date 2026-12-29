@@ -52,6 +52,10 @@ ownership, and lifecycle paths that the request changes.
 Keep a compact requirement → observable check → owner → result record in working
 context, alongside exclusions and open questions. No mandatory tracking file.
 Use examples from the real request, including the riskiest edge/alternate path.
+When changing timing, I/O, or lifecycle, ask what else ran during the old
+operation. Trace one plausible failure through the actual user command or API
+to its observable result (e.g. an error at shutdown, cancellation, or cleanup).
+Record that separately from the improvement. Revisit it after review fixes.
 Run the relevant existing baseline checks; separate existing failures from new
 ones. A missing runner or failing setup is not a behavioral red test.
 
@@ -94,6 +98,22 @@ Assign these independent read-only jobs in parallel when resources permit:
 | Code reviewer | Inspect the task-owned diff and affected callers for correctness, boundary/lifecycle defects, regressions, and removable complexity. Check that docs follow every changed contract as the repository's instruction files require. Return concrete counterexamples and locations, not scores. |
 | Test-quality reviewer | For added/changed tests, execute stage 1 of lazy-quality-review, with that skill and test-quality-review as instructions. Report what the assertions actually prove and retain useful coverage. |
 
+Include these checks in the existing assignments where relevant:
+
+- **Verifier:** Compare the user's invocation with the test helper. If extra
+  reporting, retries, mocks, or waits can change the outcome, replay the same
+  failure through the plain entry point and the helper on the broken version.
+  A disagreement means the helper alone cannot prove the public behavior.
+- **Verifier:** For a mode-specific change, trace the actual selection logic,
+  including overrides. Run the focused tests in the target mode and the nearest
+  supported alternative when available. Check that each test runs or skips for
+  the right reason; capability alone does not prove which mode ran.
+- **Test-quality reviewer:** For broad counts, global hooks, or negative
+  assertions, identify a plausible unrelated event the assertion could count.
+  Have the verifier introduce it in isolation on the fixed version and confirm
+  the test still passes. If it fails, narrow the assertion and recheck that
+  it still catches the original bug. Report any unverified case.
+
 The coordinator owns [lazy-quality-review](../../lazy-quality-review/SKILL.md)'s
 reviewer → authorized tests-only fixer → change-judge pipeline; do not start a
 second duplicate test audit. Its fresh fixer owns only tests, with production
@@ -101,8 +121,10 @@ writers paused. A strengthened test exposing a real bug goes back to the
 implementation owner; never loosen the expectation or let a tests-only worker
 silently patch production. After production fixes, rerun affected verification.
 
-Use [lazy-mutation](../../lazy-mutation/SKILL.md) when selected risks need a
-fault challenge or the user requests one. Its worker owns an isolated probe,
+For each high-risk behavior the change must preserve, identify the assertion
+that failed on a broken version. If that evidence is missing or the user
+requests a fault challenge, use
+[lazy-mutation](../../lazy-mutation/SKILL.md). Its worker owns an isolated probe,
 not this checkout. Preserve its baseline/mutant/restoration evidence; invalid
 mutants and timeouts do not count as kills. No universal mutation-score target.
 
