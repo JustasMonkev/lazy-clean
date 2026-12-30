@@ -76,6 +76,7 @@ export async function runSuites({
   const totalBudget = Number.isInteger(requestedWorkers) && requestedWorkers > 0 ? requestedWorkers : cpuCount;
   const workers = Math.max(1, Math.min(parallel.length, totalBudget, 4));
   const perSuiteWorkers = Math.max(1, Math.floor(totalBudget / workers));
+  const longestSuiteWorkers = Math.max(perSuiteWorkers, Math.floor(totalBudget / 2));
   const grouped = process.platform !== "win32";
   const active = new Set();
   let aborted = false;
@@ -197,7 +198,7 @@ export async function runSuites({
         const index = nextIndex++;
         if (index >= parallel.length) return;
         results[serial.length + index] = await runSuite(parallel[index], {
-          LAZY_TEST_WORKERS: String(perSuiteWorkers),
+          LAZY_TEST_WORKERS: String(index === 0 ? longestSuiteWorkers : perSuiteWorkers),
         });
       }
     }

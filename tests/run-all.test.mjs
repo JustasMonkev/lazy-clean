@@ -432,6 +432,23 @@ appendFileSync(${JSON.stringify(eventsFile)}, "parallel-2:end\\n");
   assert.deepEqual(parallelStarts, ["parallel-1:start:1", "parallel-2:start:1"]);
 }));
 
+await check("gives the first parallel suite half the worker budget", () => withTempDir(async (dir) => {
+  const eventsFile = join(dir, "events.log");
+  const suite = join(dir, "suite.mjs");
+  writeFileSync(suite, `import { appendFileSync } from "node:fs";
+appendFileSync(${JSON.stringify(eventsFile)}, process.argv[2] + ":" + process.env.LAZY_TEST_WORKERS + "\\n");
+`);
+
+  assert.equal(await runSuites({
+    serial: [],
+    parallel: [[suite, "1"], [suite, "2"], [suite, "3"], [suite, "4"]],
+    stdout: createCollector().stream,
+    stderr: createCollector().stream,
+    env: { ...process.env, LAZY_TEST_WORKERS: "8" },
+  }), 0);
+  assert.deepEqual(readFileSync(eventsFile, "utf8").trim().split("\n").sort(), ["1:4", "2:2", "3:2", "4:2"]);
+}));
+
 if (failures > 0) {
   console.error(`\n${failures} test(s) failed`);
   process.exitCode = 1;
