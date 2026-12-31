@@ -42,12 +42,13 @@ async function runWorkers() {
   const base = realpathSync(mkdtempSync(join(tmpdir(), 'eval-selftest-')));
   const next = new Int32Array(new SharedArrayBuffer(4));
   const results = [];
-  const workers = await Promise.allSettled(Array.from({ length: Math.min(6, jobs.length) }, () => new Promise((done, fail) => {
+  const errors = [];
+  await Promise.all(Array.from({ length: Math.min(6, jobs.length) }, () => new Promise(done => {
     const worker = new Worker(new URL(import.meta.url), { argv: process.argv.slice(2), workerData: { base, next } });
-    worker.on('message', result => results.push(result)).on('error', fail).on('exit', done);
+    worker.on('message', result => results.push(result)).on('error', error => errors.push(error)).on('exit', done);
   })));
   rmSync(base, { recursive: true, force: true });
-  for (const worker of workers) if (worker.status === 'rejected') throw worker.reason;
+  if (errors.length) throw errors[0];
   for (const result of results.filter(item => !item.ok)) console.error(`BAD GRADER ${result.label}\n  expected failures: ${result.expected || 'none'}\n  actual failures:   ${result.actual || 'none'}\n    ${result.detail}`);
   console.log(`${results.filter(item => item.ok).length}/${jobs.length} grader samples behave`);
   process.exitCode = results.length && results.length === jobs.length && results.every(item => item.ok) ? 0 : 1;
