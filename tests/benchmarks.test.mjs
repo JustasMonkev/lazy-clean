@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { grade, main, metrics, prepare, runAgent } from '../benchmarks/run.mjs';
 import { tasks } from '../benchmarks/tasks.mjs';
-import { runPool } from './benchmark-pool.mjs';
+import { runPool, workerBudget } from './benchmark-pool.mjs';
 
 const execFileAsync = promisify(execFile);
 
@@ -76,7 +76,7 @@ try {
   const balancedConfigPath = join(root, 'balanced-config.json');
   const balancedConfig = JSON.parse(passingConfig);
   delete balancedConfig.trials;
-  balancedConfig.concurrency = 3;
+  balancedConfig.concurrency = Math.min(3, workerBudget());
   writeFileSync(balancedConfigPath, JSON.stringify(balancedConfig));
 
   parallelJobs.push(
