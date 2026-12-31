@@ -74,9 +74,10 @@ export async function runSuites({
   const cpuCount = typeof os.availableParallelism === "function" ? os.availableParallelism() : os.cpus().length;
   const requestedWorkers = Number(env.LAZY_TEST_WORKERS);
   const totalBudget = Number.isInteger(requestedWorkers) && requestedWorkers > 0 ? requestedWorkers : cpuCount;
-  const workers = Math.max(1, Math.min(parallel.length, totalBudget, 4));
-  const perSuiteWorkers = Math.max(1, Math.floor(totalBudget / workers));
-  const longestSuiteWorkers = Math.max(perSuiteWorkers, Math.floor(totalBudget / 2));
+  const sharedBudget = Math.floor(totalBudget / 2);
+  const workers = Math.max(1, Math.min(parallel.length, sharedBudget + 1, 4));
+  const perSuiteWorkers = Math.max(1, Math.floor(sharedBudget / Math.max(1, workers - 1)));
+  const longestSuiteWorkers = totalBudget - perSuiteWorkers * (workers - 1);
   const grouped = process.platform !== "win32";
   const active = new Set();
   let aborted = false;

@@ -432,21 +432,42 @@ appendFileSync(${JSON.stringify(eventsFile)}, "parallel-2:end\\n");
   assert.deepEqual(parallelStarts, ["parallel-1:start:1", "parallel-2:start:1"]);
 }));
 
-await check("gives the first parallel suite half the worker budget", () => withTempDir(async (dir) => {
+await check("gives the first parallel suite the largest share without exceeding the worker budget", () => withTempDir(async (dir) => {
   const eventsFile = join(dir, "events.log");
   const suite = join(dir, "suite.mjs");
   writeFileSync(suite, `import { appendFileSync } from "node:fs";
-appendFileSync(${JSON.stringify(eventsFile)}, process.argv[2] + ":" + process.env.LAZY_TEST_WORKERS + "\\n");
+const { LAZY_TEST_WORKERS } = process.env;
+appendFileSync(${JSON.stringify(eventsFile)}, process.argv[2] + ":" + LAZY_TEST_WORKERS + "\\n");
+await new Promise((resolve) => setTimeout(resolve, 200));
+appendFileSync(${JSON.stringify(eventsFile)}, process.argv[2] + ":-" + LAZY_TEST_WORKERS + "\\n");
 `);
 
-  assert.equal(await runSuites({
-    serial: [],
-    parallel: [[suite, "1"], [suite, "2"], [suite, "3"], [suite, "4"]],
-    stdout: createCollector().stream,
-    stderr: createCollector().stream,
-    env: { ...process.env, LAZY_TEST_WORKERS: "8" },
-  }), 0);
-  assert.deepEqual(readFileSync(eventsFile, "utf8").trim().split("\n").sort(), ["1:4", "2:2", "3:2", "4:2"]);
+  for (const [budget, shares] of [
+    [1, [1, 1, 1, 1]],
+    [4, [2, 1, 1, 1]],
+    [8, [5, 1, 1, 1]],
+    [12, [6, 2, 2, 2]],
+  ]) {
+    writeFileSync(eventsFile, "");
+    assert.equal(await runSuites({
+      serial: [],
+      parallel: [[suite, "0"], [suite, "1"], [suite, "2"], [suite, "3"]],
+      stdout: createCollector().stream,
+      stderr: createCollector().stream,
+      env: { ...process.env, LAZY_TEST_WORKERS: String(budget) },
+    }), 0);
+    const events = readFileSync(eventsFile, "utf8").trim().split("\n").map((line) => line.split(":").map(Number));
+    const started = [];
+    let inUse = 0;
+    let peak = 0;
+    for (const [index, change] of events) {
+      if (change > 0) started[index] = change;
+      inUse += change;
+      peak = Math.max(peak, inUse);
+    }
+    assert.ok(peak <= budget, `budget ${budget} peaked at ${peak}`);
+    assert.deepEqual(started, shares);
+  }
 }));
 
 if (failures > 0) {
