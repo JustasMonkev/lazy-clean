@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
-import { execFileSync, spawn } from 'node:child_process';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
-import { chmodSync, existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { createConnection } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { pathToFileURL } from 'node:url';
 import setup from './cases/stale-server/setup.mjs';
 import { addedComments } from './checks.mjs';
 import { codeWrites, editsAfterChecker, ranChecker } from './edits.mjs';
@@ -380,6 +381,40 @@ test('addedComments detects inline block comments while preserving exemptions an
     read: () => multiline,
   }).map(item => item.line);
   assert.deepEqual(fromFile, [5, 10, 11, 12]);
+});
+
+test('selftest removes its workspace only after a failed worker exits', { timeout: 20000 }, t => {
+  const dir = workspace(t);
+  const preload = join(dir, 'preload.mjs');
+  writeFileSync(preload, `import fs from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
+import { Worker, isMainThread } from 'node:worker_threads';
+if (isMainThread) {
+  const { emit } = Worker.prototype;
+  Worker.prototype.emit = function (event, ...args) {
+    if (event === 'error' || event === 'exit') console.log(event);
+    return emit.call(this, event, ...args);
+  };
+  const { rmSync } = fs;
+  fs.rmSync = (path, options) => {
+    console.log('remove');
+    rmSync(path, options);
+  };
+} else {
+  fs.mkdirSync = () => { throw new Error('planted worker failure'); };
+}
+syncBuiltinESMExports();
+`);
+  const { status, stdout, stderr } = spawnSync(process.execPath, ['--import', pathToFileURL(preload).href, 'evals/selftest.mjs', 'slow-check'],
+    { encoding: 'utf8', env: { ...process.env, TMPDIR: dir } });
+  assert.equal(status, 1);
+  assert.match(stderr, /planted worker failure/);
+  const events = stdout.trim().split('\n');
+  const count = name => events.filter(event => event === name).length;
+  assert.ok(count('error') > 0);
+  assert.equal(count('exit'), count('error'));
+  assert.equal(events.at(-1), 'remove');
+  assert.deepEqual(readdirSync(dir), ['preload.mjs']);
 });
 
 test('importing eval case modules performs no fixture I/O', { timeout: 20000 }, t => {
