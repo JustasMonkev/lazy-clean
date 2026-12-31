@@ -76,22 +76,10 @@ try {
   const balancedConfigPath = join(root, 'balanced-config.json');
   const balancedConfig = JSON.parse(passingConfig);
   delete balancedConfig.trials;
+  balancedConfig.concurrency = 3;
   writeFileSync(balancedConfigPath, JSON.stringify(balancedConfig));
 
   parallelJobs.push(
-    async () => {
-      const balancedOut = join(root, 'balanced-results');
-      assert.equal(await main([balancedConfigPath, balancedOut]), 0);
-      const balancedRows = JSON.parse(readFileSync(join(balancedOut, 'results.json'), 'utf8')).results;
-      assert.equal(balancedRows.length, tasks.length * 3 * 2);
-      const firstArms = balancedRows.filter((row, index) => index % 2 === 0).map(row => row.arm);
-      assert.equal(firstArms.filter(arm => arm === 'off').length, firstArms.length / 2, 'default run must balance first-arm cache effects');
-      for (let index = 0; index < balancedRows.length; index += 2) {
-        assert.notEqual(balancedRows[index].arm, balancedRows[index + 1].arm);
-        assert.equal(balancedRows[index].task, balancedRows[index + 1].task);
-        assert.equal(balancedRows[index].trial, balancedRows[index + 1].trial);
-      }
-    },
     async () => {
       assert.equal(await main([config, out, 'explicit-values']), 0);
       const report = JSON.parse(readFileSync(join(out, 'results.json'), 'utf8'));
@@ -286,6 +274,20 @@ try {
   }
 
   await runPool(parallelJobs, job => job());
+
+  {
+    const balancedOut = join(root, 'balanced-results');
+    assert.equal(await main([balancedConfigPath, balancedOut]), 0);
+    const balancedRows = JSON.parse(readFileSync(join(balancedOut, 'results.json'), 'utf8')).results;
+    assert.equal(balancedRows.length, tasks.length * 3 * 2);
+    const firstArms = balancedRows.filter((row, index) => index % 2 === 0).map(row => row.arm);
+    assert.equal(firstArms.filter(arm => arm === 'off').length, firstArms.length / 2, 'default run must balance first-arm cache effects');
+    for (let index = 0; index < balancedRows.length; index += 2) {
+      assert.notEqual(balancedRows[index].arm, balancedRows[index + 1].arm);
+      assert.equal(balancedRows[index].task, balancedRows[index + 1].task);
+      assert.equal(balancedRows[index].trial, balancedRows[index + 1].trial);
+    }
+  }
 
   const initialListeners = process.listenerCount('SIGTERM');
   const interrupted = runAgent([process.execPath, '-e', 'setInterval(()=>{},1000);'], root, '', 5000);
