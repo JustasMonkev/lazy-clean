@@ -1361,9 +1361,10 @@ for (const [label, source, budget = REDOS_BUDGET_MS] of [
     Array.from({ length: 4_000 }, (_, i) => `let v${i};\nif (c) v${i} = a;\nelse v${i} = b;\nuse(v${i});\n`).join(""),
     2_000],
 ]) {
-  const started = Date.now();
+  const started = process.cpuUsage();
   lintSource(source, "sample.ts");
-  const elapsed = Date.now() - started;
+  const { user, system } = process.cpuUsage(started);
+  const elapsed = Math.round((user + system) / 1000);
   assert.ok(elapsed < budget, `${label} took ${elapsed}ms, over the ${budget}ms budget`);
   console.log(`ok   ${label} does not backtrack (${elapsed}ms, budget ${budget}ms)`);
 }
